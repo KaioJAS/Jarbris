@@ -1,0 +1,1 @@
+../../especificacoes-jarbris/E10-input-das-arr.md

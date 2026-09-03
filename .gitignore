@@ -1,0 +1,8 @@
+build/
+build-release/
+.cache/
+compile_commands.json
+*.o
+*.so
+jarbris
+scores.dat

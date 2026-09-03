@@ -1,0 +1,12 @@
+services:
+  jarbris:
+    build: .
+    volumes:
+      - .:/app
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    environment:
+      - DISPLAY=${DISPLAY}
+      - SDL_VIDEODRIVER=x11
+    network_mode: host
+    stdin_open: true
+    tty: true

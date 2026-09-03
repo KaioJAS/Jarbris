@@ -1,21 +1,44 @@
 /* Jarbris — ponto de entrada.
  *
- * E01: apenas abre a janela dimensionada a partir de config.h e a fecha
- * limpo no ESC ou no botão X. O loop de passo fixo, a máquina de estados e o
- * render de verdade entram na E02 em diante. */
+ * E02: loop de passo fixo a 60 Hz (docs/01-arquitetura.md §7), desacoplado do
+ * framerate de render, com máquina de estados esqueleto e overlay de debug (F3).
+ *
+ * Flags:
+ *   --version           imprime a versão e sai
+ *   --novsync           desliga SDL_RENDERER_PRESENTVSYNC (teste de framerate)
+ *   --debug-ticks SEG   roda SEG segundos, imprime "ticks=N" e sai (headless-ok)
+ *   --dump-frame ARQ    desenha 1 frame com o overlay ligado, salva ARQ.bmp e sai
+ */
 
 #include <SDL2/SDL.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "jarbris/config.h"
+#include "jarbris/game.h"
+#include "jarbris/input.h"
+#include "jarbris/render.h"
 
 int main(int argc, char **argv) {
+    bool vsync = true;
+    double debug_ticks_secs = -1.0;
+    const char *dump_frame_path = NULL;
+
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--version") == 0) {
-            puts("jarbris 0.0.0 (E01 scaffold)");
+            puts("jarbris 0.0.0 (E02 game loop)");
             return 0;
+        } else if (strcmp(argv[i], "--novsync") == 0) {
+            vsync = false;
+        } else if (strcmp(argv[i], "--debug-ticks") == 0 && i + 1 < argc) {
+            debug_ticks_secs = atof(argv[++i]);
+        } else if (strcmp(argv[i], "--dump-frame") == 0 && i + 1 < argc) {
+            dump_frame_path = argv[++i];
+        } else {
+            fprintf(stderr, "jarbris: argumento desconhecido '%s'\n", argv[i]);
+            return 2;
         }
     }
 
@@ -24,42 +47,69 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    SDL_Window *win = SDL_CreateWindow("Jarbris", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       JB_WINDOW_W, JB_WINDOW_H, SDL_WINDOW_SHOWN);
-    if (!win) {
-        SDL_Log("SDL_CreateWindow: %s", SDL_GetError());
+    Renderer *renderer = render_init(vsync);
+    if (!renderer) {
         SDL_Quit();
         return 1;
     }
 
-    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
-    if (!ren) /* sem GPU (headless, CI): cai para software */
-        ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    if (!ren) {
-        SDL_Log("SDL_CreateRenderer: %s", SDL_GetError());
-        SDL_DestroyWindow(win);
+    InputState input;
+    input_init(&input);
+
+    Game game;
+    game_init(&game);
+
+    if (dump_frame_path) {
+        game_update(&game, &input, JB_FIXED_DT);
+        render_set_debug(renderer, true);
+        render_frame(renderer, &game, 0.5);
+        bool ok = render_dump_bmp(renderer, dump_frame_path);
+        render_shutdown(renderer);
         SDL_Quit();
-        return 1;
+        return ok ? 0 : 1;
     }
 
+    /* Passo fixo com acumulador (docs/01-arquitetura.md §7). */
+    double accumulator = 0.0;
+    Uint64 prev = SDL_GetPerformanceCounter();
+    const double perf_freq = (double)SDL_GetPerformanceFrequency();
+    const double deadline = debug_ticks_secs;
+    double wall = 0.0;
+
+    uint64_t frames = 0;
     bool running = true;
     while (running) {
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT)
-                running = false;
-            else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)
-                running = false;
+        Uint64 now = SDL_GetPerformanceCounter();
+        double frame_time = (double)(now - prev) / perf_freq;
+        prev = now;
+
+        if (frame_time > 0.25) /* anti espiral da morte */
+            frame_time = 0.25;
+        accumulator += frame_time;
+        wall += frame_time;
+        frames++;
+
+        input_poll(&input);
+        if (input.quit)
+            running = false;
+        if (input.toggle_debug_pressed)
+            render_toggle_debug(renderer);
+
+        while (accumulator >= JB_FIXED_DT) {
+            game_update(&game, &input, JB_FIXED_DT);
+            accumulator -= JB_FIXED_DT;
         }
 
-        /* Fundo do campo (placeholder até a E03). */
-        SDL_SetRenderDrawColor(ren, 18, 18, 24, 255);
-        SDL_RenderClear(ren);
-        SDL_RenderPresent(ren);
+        render_frame(renderer, &game, accumulator / JB_FIXED_DT);
+
+        if (deadline > 0.0 && wall >= deadline) {
+            printf("ticks=%llu frames=%llu wall=%.2f\n", (unsigned long long)game.tick,
+                   (unsigned long long)frames, wall);
+            running = false;
+        }
     }
 
-    SDL_DestroyRenderer(ren);
-    SDL_DestroyWindow(win);
+    render_shutdown(renderer);
     SDL_Quit();
     return 0;
 }

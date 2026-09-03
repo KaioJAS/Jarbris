@@ -1,10 +1,26 @@
 #ifndef JARBRIS_INPUT_H
 #define JARBRIS_INPUT_H
 
-/* Camada de plataforma (SDL). Fora de src/core/ por design (docs/01 §1).
- * Implementação real: input entra na sua etapa (input=E10, render=E03,
- * anim=E12, audio=E12, storage=E11). Stub da E01 abaixo. */
+#include <stdbool.h>
 
-void input_stub(void);
+/* Camada de input abstrata. E02 traz só o mínimo para o game loop e a máquina de
+ * estados esqueleto. A E10 substitui isto pela camada completa (enum Action,
+ * held/pressed/released, DAS/ARR, remapeamento).
+ *
+ * SEM SDL — para src/core/game.c poder incluir. A tradução de eventos SDL vive
+ * em src/platform/input.c. */
+
+typedef struct InputState {
+    bool quit;                 /* janela fechada / SIGTERM / SIGINT */
+    bool confirm_pressed;      /* Enter — borda de subida neste poll */
+    bool back_pressed;         /* ESC — borda de subida neste poll   */
+    bool toggle_debug_pressed; /* F3 — borda de subida neste poll    */
+} InputState;
+
+void input_init(InputState *in);
+
+/* Consome a fila de eventos SDL e atualiza *in. As bordas (*_pressed) valem só
+ * para o poll atual: são zeradas no início de cada chamada. */
+void input_poll(InputState *in);
 
 #endif /* JARBRIS_INPUT_H */

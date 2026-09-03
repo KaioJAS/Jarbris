@@ -1,0 +1,39 @@
+#ifndef JARBRIS_CONFIG_H
+#define JARBRIS_CONFIG_H
+
+/* Constantes de tuning. Todo número mágico do jogo mora aqui — nenhuma outra
+ * unidade de compilação pode ter literal de tuning (docs/01-arquitetura.md §5). */
+
+#define JB_COLS 10
+#define JB_VISIBLE_ROWS 20
+#define JB_BUFFER_ROWS 4
+#define JB_TOTAL_ROWS (JB_VISIBLE_ROWS + JB_BUFFER_ROWS)
+
+#define JB_TARGET_FPS 60
+#define JB_FIXED_DT (1.0 / JB_TARGET_FPS)
+
+#define JB_LOCK_DELAY_SEC 0.5
+#define JB_LOCK_RESET_LIMIT 15
+#define JB_DAS_FRAMES 10
+#define JB_ARR_FRAMES 2
+#define JB_SOFT_DROP_FACTOR 20.0 /* soft drop = gravidade * fator; piso = gravidade natural */
+
+#define JB_LINES_PER_LEVEL 10
+#define JB_NEXT_QUEUE_SIZE 5
+
+#define JB_SCORE_SINGLE 100
+#define JB_SCORE_DOUBLE 300
+#define JB_SCORE_TRIPLE 500
+#define JB_SCORE_QUAD 800
+#define JB_SCORE_SOFT_DROP 1
+#define JB_SCORE_HARD_DROP 2
+
+#define JB_CELL_PX 32
+#define JB_HUD_PX 200 /* largura do painel lateral de HUD, em pixels */
+#define JB_CLEAR_ANIM_SEC 0.3
+
+/* Dimensões da janela, derivadas do acima (E01 T01.6). */
+#define JB_WINDOW_W (JB_COLS * JB_CELL_PX + JB_HUD_PX)
+#define JB_WINDOW_H (JB_VISIBLE_ROWS * JB_CELL_PX)
+
+#endif /* JARBRIS_CONFIG_H */

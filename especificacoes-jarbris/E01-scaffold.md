@@ -27,13 +27,18 @@ git branch -M main
 
 ```
 build/
+build-release/
 .cache/
 compile_commands.json
 *.o
 *.so
-jarbris
+/jarbris
 scores.dat
 ```
+
+> `/jarbris` (com a barra) e não `jarbris`: um padrão sem barra casa **qualquer**
+> arquivo ou pasta com esse nome em qualquer nível — inclusive o diretório
+> `include/jarbris/`, que sumiria do versionamento. A barra ancora na raiz.
 
 ### T01.3 — `config.h` e `types.h`
 

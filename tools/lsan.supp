@@ -1,0 +1,14 @@
+# LeakSanitizer suppressions — falsos positivos de terceiros, NÃO do Jarbris.
+# SDL_Init e os drivers de vídeo (X11 / Mesa) não liberam tudo na saída.
+# Uso: LSAN_OPTIONS=suppressions=tools/lsan.supp ./build/jarbris
+#
+# Ampliar conforme a saída do sanitizer for reclamando (E02 A02.6).
+
+leak:libX11
+leak:libxcb
+leak:libGLX
+leak:libGL
+leak:libEGL
+leak:swrast
+leak:_dri.so
+leak:libSDL2

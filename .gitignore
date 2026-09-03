@@ -4,5 +4,5 @@ build-release/
 compile_commands.json
 *.o
 *.so
-jarbris
+/jarbris
 scores.dat

@@ -1,12 +1,14 @@
 #ifndef JARBRIS_RENDER_H
 #define JARBRIS_RENDER_H
 
+#include <SDL2/SDL.h>
 #include <stdbool.h>
 
 #include "jarbris/game.h"
+#include "jarbris/types.h"
 
-/* Camada de desenho (SDL). O tipo é opaco: a definição e todo o SDL ficam em
- * src/platform/render.c. */
+/* Camada de desenho (SDL). O tipo é opaco: a definição e o resto do SDL ficam
+ * em src/platform/render.c. */
 
 typedef struct Renderer Renderer;
 
@@ -18,9 +20,11 @@ Renderer *render_init(bool vsync);
  * interpolação futura. */
 void render_frame(Renderer *r, const Game *g, double alpha);
 
-/* Liga/desliga o overlay de debug (F3). */
-void render_toggle_debug(Renderer *r);
+/* Liga/desliga o overlay de debug (F3). O estado é do chamador. */
 void render_set_debug(Renderer *r, bool on);
+
+/* Cor de um mino. Paleta própria do Jarbris, distinguível para daltônicos. */
+SDL_Color render_piece_color(PieceType t);
 
 /* Salva o conteúdo atual do renderer em um BMP. Para verificação headless/CI do
  * que está sendo desenhado. Retorna false em falha. */

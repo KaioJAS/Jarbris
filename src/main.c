@@ -7,15 +7,20 @@
  *   --version           imprime a versão e sai
  *   --novsync           desliga SDL_RENDERER_PRESENTVSYNC (teste de framerate)
  *   --debug-ticks SEG   roda SEG segundos, imprime "ticks=N" e sai (headless-ok)
- *   --dump-frame ARQ    desenha 1 frame com o overlay ligado, salva ARQ.bmp e sai
+ *   --dump-frame ARQ    desenha 1 frame (campo + padrão de demo), salva ARQ.bmp e sai
+ *
+ * Debug (com o overlay F3 ligado): teclas 1..7 pintam uma célula visível
+ * aleatória com a peça correspondente (E03 T03.5).
  */
 
 #include <SDL2/SDL.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "jarbris/board.h"
 #include "jarbris/config.h"
 #include "jarbris/game.h"
 #include "jarbris/input.h"
@@ -28,7 +33,7 @@ int main(int argc, char **argv) {
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--version") == 0) {
-            puts("jarbris 0.0.0 (E02 game loop)");
+            puts("jarbris 0.0.0 (E03 board + render)");
             return 0;
         } else if (strcmp(argv[i], "--novsync") == 0) {
             vsync = false;
@@ -61,7 +66,12 @@ int main(int argc, char **argv) {
 
     if (dump_frame_path) {
         game_update(&game, &input, JB_FIXED_DT);
-        render_set_debug(renderer, true);
+        /* Padrão de demonstração: linha de baixo com as 7 cores; um bloco no
+         * buffer (row 2) que NÃO deve aparecer; um bloco na 1ª linha visível. */
+        for (int c = 0; c < JB_COLS; ++c)
+            board_set(&game.board, JB_TOTAL_ROWS - 1, c, (PieceType)(c % PIECE_COUNT));
+        board_set(&game.board, 2, 0, PIECE_I);              /* buffer: invisível */
+        board_set(&game.board, JB_BUFFER_ROWS, 4, PIECE_T); /* topo visível      */
         render_frame(renderer, &game, 0.5);
         bool ok = render_dump_bmp(renderer, dump_frame_path);
         render_shutdown(renderer);
@@ -77,6 +87,8 @@ int main(int argc, char **argv) {
     double wall = 0.0;
 
     uint64_t frames = 0;
+    bool debug_overlay = false;
+    uint32_t debug_rng = 0x1234567u;
     bool running = true;
     while (running) {
         Uint64 now = SDL_GetPerformanceCounter();
@@ -92,8 +104,12 @@ int main(int argc, char **argv) {
         input_poll(&input);
         if (input.quit)
             running = false;
-        if (input.toggle_debug_pressed)
-            render_toggle_debug(renderer);
+        if (input.toggle_debug_pressed) {
+            debug_overlay = !debug_overlay;
+            render_set_debug(renderer, debug_overlay);
+        }
+        if (debug_overlay && input.debug_fill >= 0)
+            board_debug_fill(&game.board, (PieceType)input.debug_fill, &debug_rng);
 
         while (accumulator >= JB_FIXED_DT) {
             game_update(&game, &input, JB_FIXED_DT);

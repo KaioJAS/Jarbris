@@ -1,8 +1,59 @@
 #include "jarbris/board.h"
 
-/* Stub da E01. A lógica real do board entra na E03. */
+#include "jarbris/piece.h"
+
 void board_clear(Board *b) {
     for (int row = 0; row < JB_TOTAL_ROWS; ++row)
         for (int col = 0; col < JB_COLS; ++col)
             b->cells[row][col] = PIECE_NONE;
+}
+
+bool board_in_bounds(int row, int col) {
+    return row >= 0 && row < JB_TOTAL_ROWS && col >= 0 && col < JB_COLS;
+}
+
+bool board_cell_free(const Board *b, int row, int col) {
+    if (col < 0 || col >= JB_COLS) /* paredes */
+        return false;
+    if (row >= JB_TOTAL_ROWS) /* chão */
+        return false;
+    if (row < 0) /* acima do buffer: peças nascem aqui */
+        return true;
+    return b->cells[row][col] == PIECE_NONE;
+}
+
+PieceType board_get(const Board *b, int row, int col) {
+    if (!board_in_bounds(row, col))
+        return PIECE_NONE;
+    return b->cells[row][col];
+}
+
+void board_set(Board *b, int row, int col, PieceType t) {
+    if (board_in_bounds(row, col))
+        b->cells[row][col] = t;
+}
+
+bool board_collides(const Board *b, const ActivePiece *p) {
+    int r[4], c[4];
+    int n = piece_cells(p->type, p->rot, r, c);
+    for (int i = 0; i < n; ++i) {
+        if (!board_cell_free(b, p->row + r[i], p->col + c[i]))
+            return true;
+    }
+    return false;
+}
+
+static uint32_t xorshift32(uint32_t *s) {
+    uint32_t x = *s ? *s : 0x9E3779B9u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *s = x;
+    return x;
+}
+
+void board_debug_fill(Board *b, PieceType t, uint32_t *rng) {
+    int row = JB_BUFFER_ROWS + (int)(xorshift32(rng) % JB_VISIBLE_ROWS);
+    int col = (int)(xorshift32(rng) % JB_COLS);
+    b->cells[row][col] = t;
 }

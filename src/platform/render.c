@@ -2,7 +2,6 @@
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
-#include <string.h>
 
 #include "jarbris/config.h"
 
@@ -109,14 +108,6 @@ static void draw_text(SDL_Renderer *ren, const char *s, int x, int y, int scale)
     }
 }
 
-static int text_width(const char *s, int scale) {
-    return (int)strlen(s) * (GLYPH_COLS + 1) * scale;
-}
-
-static void draw_text_centered(SDL_Renderer *ren, const char *s, int cx, int y, int scale) {
-    draw_text(ren, s, cx - text_width(s, scale) / 2, y, scale);
-}
-
 /* -------------------------------------------------------------------------- */
 
 struct Renderer {
@@ -169,12 +160,34 @@ Renderer *render_init(bool vsync) {
     return r;
 }
 
-void render_toggle_debug(Renderer *r) {
-    r->show_debug = !r->show_debug;
-}
-
 void render_set_debug(Renderer *r, bool on) {
     r->show_debug = on;
+}
+
+/* Paleta das 7 peças. Baseada na paleta qualitativa de Okabe & Ito (2008),
+ * desenhada para ser distinguível sob deuteranopia/protanopia. Cores próprias
+ * do Jarbris — não são os hex da Guideline. */
+SDL_Color render_piece_color(PieceType t) {
+    switch (t) {
+    case PIECE_I:
+        return (SDL_Color){0x56, 0xB4, 0xE9, 0xFF}; /* azul-céu    */
+    case PIECE_O:
+        return (SDL_Color){0xF0, 0xE4, 0x42, 0xFF}; /* amarelo     */
+    case PIECE_T:
+        return (SDL_Color){0xCC, 0x79, 0xA7, 0xFF}; /* rosa-roxo   */
+    case PIECE_S:
+        return (SDL_Color){0x00, 0x9E, 0x73, 0xFF}; /* verde-azul  */
+    case PIECE_Z:
+        return (SDL_Color){0xD5, 0x5E, 0x00, 0xFF}; /* vermelhão   */
+    case PIECE_J:
+        return (SDL_Color){0x00, 0x72, 0xB2, 0xFF}; /* azul        */
+    case PIECE_L:
+        return (SDL_Color){0xE6, 0x9F, 0x00, 0xFF}; /* laranja     */
+    case PIECE_NONE:
+    case PIECE_COUNT:
+        break;
+    }
+    return (SDL_Color){0, 0, 0, 0};
 }
 
 bool render_dump_bmp(Renderer *r, const char *path) {
@@ -243,26 +256,61 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
     draw_text(r->sdl, buf, 6 + pad, 6 + pad, scale);
 }
 
-/* Placeholder visível até a E03 desenhar o campo de verdade. */
-static void draw_placeholder(Renderer *r, const Game *g) {
-    const int cx = JB_WINDOW_W / 2;
+/* Desenha um bloco travado: preenchimento + borda 1px mais clara, com 1px de
+ * margem dentro da célula. */
+static void draw_block(SDL_Renderer *ren, int px, int py, SDL_Color c) {
+    SDL_Rect fill = {px + 1, py + 1, JB_CELL_PX - 2, JB_CELL_PX - 2};
+    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
+    SDL_RenderFillRect(ren, &fill);
 
-    SDL_SetRenderDrawColor(r->sdl, 70, 80, 110, 255);
-    draw_text_centered(r->sdl, "JARBRIS", cx, JB_WINDOW_H / 2 - 40, 5);
+    SDL_SetRenderDrawColor(ren, (Uint8)(c.r + (255 - c.r) / 3), (Uint8)(c.g + (255 - c.g) / 3),
+                           (Uint8)(c.b + (255 - c.b) / 3), 255);
+    SDL_RenderDrawRect(ren, &fill);
+}
 
-    SDL_SetRenderDrawColor(r->sdl, 120, 230, 140, 255);
-    draw_text_centered(r->sdl, state_name(g->state), cx, JB_WINDOW_H / 2 + 20, 3);
+/* Campo 10x20 (docs/00 §3). Só as linhas visíveis; o buffer fica oculto. */
+static void draw_field(Renderer *r, const Board *b) {
+    const int fw = JB_COLS * JB_CELL_PX;
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
 
-    SDL_SetRenderDrawColor(r->sdl, 90, 95, 110, 255);
-    draw_text_centered(r->sdl, "E02  SEM RENDER ATE A E03", cx, JB_WINDOW_H / 2 + 70, 1);
-    draw_text_centered(r->sdl, "F3 DEBUG   ENTER PLAY   ESC MENU", cx, JB_WINDOW_H - 40, 1);
+    SDL_Rect area = {0, 0, fw, fh};
+    SDL_SetRenderDrawColor(r->sdl, JB_FIELD_BG_R, JB_FIELD_BG_G, JB_FIELD_BG_B, 255);
+    SDL_RenderFillRect(r->sdl, &area);
+
+    /* Grade sutil. */
+    SDL_SetRenderDrawColor(r->sdl, JB_GRID_R, JB_GRID_G, JB_GRID_B, JB_GRID_A);
+    for (int c = 1; c < JB_COLS; ++c)
+        SDL_RenderDrawLine(r->sdl, c * JB_CELL_PX, 0, c * JB_CELL_PX, fh);
+    for (int row = 1; row < JB_VISIBLE_ROWS; ++row)
+        SDL_RenderDrawLine(r->sdl, 0, row * JB_CELL_PX, fw, row * JB_CELL_PX);
+
+    /* Blocos travados — apenas a área visível (linhas >= JB_BUFFER_ROWS). */
+    for (int row = JB_BUFFER_ROWS; row < JB_TOTAL_ROWS; ++row) {
+        for (int col = 0; col < JB_COLS; ++col) {
+            PieceType t = b->cells[row][col];
+            if (t == PIECE_NONE)
+                continue;
+            draw_block(r->sdl, col * JB_CELL_PX, (row - JB_BUFFER_ROWS) * JB_CELL_PX,
+                       render_piece_color(t));
+        }
+    }
+}
+
+/* Painel lateral. O HUD de verdade (score, next, hold) entra na E08. */
+static void draw_hud_panel(Renderer *r, const Game *g) {
+    const int x0 = JB_COLS * JB_CELL_PX;
+    SDL_SetRenderDrawColor(r->sdl, 60, 70, 95, 255);
+    draw_text(r->sdl, "JARBRIS", x0 + 16, 16, 3);
+    SDL_SetRenderDrawColor(r->sdl, 110, 120, 140, 255);
+    draw_text(r->sdl, state_name(g->state), x0 + 16, 60, 2);
 }
 
 void render_frame(Renderer *r, const Game *g, double alpha) {
     SDL_SetRenderDrawColor(r->sdl, JB_WINDOW_BG_R, JB_WINDOW_BG_G, JB_WINDOW_BG_B, 255);
     SDL_RenderClear(r->sdl);
 
-    draw_placeholder(r, g);
+    draw_field(r, &g->board);
+    draw_hud_panel(r, g);
 
     if (r->show_debug)
         draw_debug_overlay(r, g, alpha);

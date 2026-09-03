@@ -7,6 +7,7 @@ void input_init(InputState *in) {
     in->confirm_pressed = false;
     in->back_pressed = false;
     in->toggle_debug_pressed = false;
+    in->debug_fill = -1;
 }
 
 void input_poll(InputState *in) {
@@ -14,6 +15,7 @@ void input_poll(InputState *in) {
     in->confirm_pressed = false;
     in->back_pressed = false;
     in->toggle_debug_pressed = false;
+    in->debug_fill = -1;
 
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -34,6 +36,15 @@ void input_poll(InputState *in) {
                 break;
             case SDLK_F3:
                 in->toggle_debug_pressed = true;
+                break;
+            case SDLK_1:
+            case SDLK_2:
+            case SDLK_3:
+            case SDLK_4:
+            case SDLK_5:
+            case SDLK_6:
+            case SDLK_7:
+                in->debug_fill = e.key.keysym.sym - SDLK_1;
                 break;
             default:
                 break;

@@ -14,6 +14,13 @@ posição correta, sorteadas por 7-bag.
 
 ### T04.1 — Tabela de formas
 
+> **Já implementada na E03.** `JB_SHAPES[PIECE_COUNT][4]` (4×4 para todas) e
+> `piece_cells()` vivem em `src/core/piece.c` desde a E03, porque
+> `board_collides` depende delas. Aqui a E04 apenas **valida** a tabela contra as
+> regras de spawn (T04.2), usa-a na rotação básica (T04.3) e no spawn (T04.5).
+> Se precisar mexer nos bitmasks, o teste de sanidade "4 minos por (tipo, rot)"
+> está em `tests/test_board.c`.
+
 Bounding box 4×4 para o I, 3×3 para T/S/Z/J/L, 2×2 para o O.
 Recomendação: **usar 4×4 para todas** e aceitar o desperdício — simplifica
 drasticamente o código de rotação e kick.

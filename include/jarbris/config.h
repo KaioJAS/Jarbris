@@ -32,10 +32,19 @@
 #define JB_HUD_PX 200 /* largura do painel lateral de HUD, em pixels */
 #define JB_CLEAR_ANIM_SEC 0.3
 
-/* Cor de fundo da janela (placeholder até a paleta da E03). */
+/* Cores estruturais. A paleta das 7 peças vive em render_piece_color (E03). */
 #define JB_WINDOW_BG_R 18
 #define JB_WINDOW_BG_G 18
 #define JB_WINDOW_BG_B 24
+
+#define JB_FIELD_BG_R 10
+#define JB_FIELD_BG_G 11
+#define JB_FIELD_BG_B 16
+
+#define JB_GRID_R 42
+#define JB_GRID_G 44
+#define JB_GRID_B 54
+#define JB_GRID_A 60
 
 /* Dimensões da janela, derivadas do acima (E01 T01.6). */
 #define JB_WINDOW_W (JB_COLS * JB_CELL_PX + JB_HUD_PX)

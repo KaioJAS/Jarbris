@@ -109,6 +109,14 @@ static void draw_text(SDL_Renderer *ren, const char *s, int x, int y, int scale)
     }
 }
 
+static int text_width(const char *s, int scale) {
+    return (int)strlen(s) * (GLYPH_COLS + 1) * scale;
+}
+
+static void draw_text_centered(SDL_Renderer *ren, const char *s, int cx, int y, int scale) {
+    draw_text(ren, s, cx - text_width(s, scale) / 2, y, scale);
+}
+
 /* -------------------------------------------------------------------------- */
 
 struct Renderer {
@@ -235,9 +243,26 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
     draw_text(r->sdl, buf, 6 + pad, 6 + pad, scale);
 }
 
+/* Placeholder visível até a E03 desenhar o campo de verdade. */
+static void draw_placeholder(Renderer *r, const Game *g) {
+    const int cx = JB_WINDOW_W / 2;
+
+    SDL_SetRenderDrawColor(r->sdl, 70, 80, 110, 255);
+    draw_text_centered(r->sdl, "JARBRIS", cx, JB_WINDOW_H / 2 - 40, 5);
+
+    SDL_SetRenderDrawColor(r->sdl, 120, 230, 140, 255);
+    draw_text_centered(r->sdl, state_name(g->state), cx, JB_WINDOW_H / 2 + 20, 3);
+
+    SDL_SetRenderDrawColor(r->sdl, 90, 95, 110, 255);
+    draw_text_centered(r->sdl, "E02  SEM RENDER ATE A E03", cx, JB_WINDOW_H / 2 + 70, 1);
+    draw_text_centered(r->sdl, "F3 DEBUG   ENTER PLAY   ESC MENU", cx, JB_WINDOW_H - 40, 1);
+}
+
 void render_frame(Renderer *r, const Game *g, double alpha) {
     SDL_SetRenderDrawColor(r->sdl, JB_WINDOW_BG_R, JB_WINDOW_BG_G, JB_WINDOW_BG_B, 255);
     SDL_RenderClear(r->sdl);
+
+    draw_placeholder(r, g);
 
     if (r->show_debug)
         draw_debug_overlay(r, g, alpha);

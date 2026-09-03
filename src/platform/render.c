@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "jarbris/config.h"
+#include "jarbris/piece.h"
 
 /* -------------------------------------------------------------------------- */
 /* Fonte de debug 5x7, embutida — original, sem dependência de SDL2_ttf (que   */
@@ -296,6 +297,20 @@ static void draw_field(Renderer *r, const Board *b) {
     }
 }
 
+/* Peça ativa em queda. Só os minos dentro da área visível são desenhados. */
+static void draw_active_piece(Renderer *r, const ActivePiece *p) {
+    int rows[4], cols[4];
+    int n = piece_cells(p->type, p->rot, rows, cols);
+    SDL_Color c = render_piece_color(p->type);
+    for (int i = 0; i < n; ++i) {
+        int br = p->row + rows[i];
+        int bc = p->col + cols[i];
+        if (br < JB_BUFFER_ROWS || br >= JB_TOTAL_ROWS || bc < 0 || bc >= JB_COLS)
+            continue;
+        draw_block(r->sdl, bc * JB_CELL_PX, (br - JB_BUFFER_ROWS) * JB_CELL_PX, c);
+    }
+}
+
 /* Painel lateral. O HUD de verdade (score, next, hold) entra na E08. */
 static void draw_hud_panel(Renderer *r, const Game *g) {
     const int x0 = JB_COLS * JB_CELL_PX;
@@ -310,6 +325,8 @@ void render_frame(Renderer *r, const Game *g, double alpha) {
     SDL_RenderClear(r->sdl);
 
     draw_field(r, &g->board);
+    if (g->has_active)
+        draw_active_piece(r, &g->active);
     draw_hud_panel(r, g);
 
     if (r->show_debug)

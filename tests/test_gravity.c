@@ -8,7 +8,7 @@
 
 int main(void) {
     Game g;
-    game_init(&g);
+    game_init(&g, 1);
 
     for (int i = 0; i < 600; ++i)
         game_update(&g, NULL, 1.0 / 60.0);

@@ -62,12 +62,16 @@ int main(int argc, char **argv) {
     input_init(&input);
 
     Game game;
-    game_init(&game);
+    game_init(&game, (uint64_t)SDL_GetPerformanceCounter());
 
     if (dump_frame_path) {
-        game_update(&game, &input, JB_FIXED_DT);
-        /* Padrão de demonstração: linha de baixo com as 7 cores; um bloco no
-         * buffer (row 2) que NÃO deve aparecer; um bloco na 1ª linha visível. */
+        /* Entra em PLAYING (nasce uma peça) e monta um padrão de demonstração:
+         * linha de baixo com as 7 cores; um bloco no buffer que NÃO deve
+         * aparecer; um bloco na 1ª linha visível. Semente fixa p/ reprodutível. */
+        game_init(&game, 0x5EED);
+        InputState confirm = {0};
+        confirm.confirm_pressed = true;
+        game_update(&game, &confirm, JB_FIXED_DT);
         for (int c = 0; c < JB_COLS; ++c)
             board_set(&game.board, JB_TOTAL_ROWS - 1, c, (PieceType)(c % PIECE_COUNT));
         board_set(&game.board, 2, 0, PIECE_I);              /* buffer: invisível */

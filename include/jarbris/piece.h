@@ -18,7 +18,11 @@
 extern const uint16_t JB_SHAPES[PIECE_COUNT][4];
 
 /* Preenche out_row/out_col com as células ocupadas. Retorna a contagem (4,
- * ou 0 se `t` for inválido). */
+ * ou 0 se `t` for inválido). Nunca escreve além de 4 posições. */
 int piece_cells(PieceType t, Rotation r, int out_row[4], int out_col[4]);
+
+/* Minos de um estado, contados direto na bitmask. Deve ser sempre 4 — usado
+ * pelos testes para pegar tabela malformada. */
+int piece_popcount(PieceType t, Rotation r);
 
 #endif /* JARBRIS_PIECE_H */

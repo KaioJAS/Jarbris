@@ -346,16 +346,53 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
     draw_text(r->sdl, buf, 6 + pad, 6 + pad, scale);
 }
 
-/* Desenha um bloco travado: preenchimento + borda 1px mais clara, com 1px de
- * margem dentro da célula. */
-static void draw_block(SDL_Renderer *ren, int px, int py, SDL_Color c) {
-    SDL_Rect fill = {px + 1, py + 1, JB_CELL_PX - 2, JB_CELL_PX - 2};
+/* Desenha um bloco travado de lado `size`: preenchimento + borda 1px mais
+ * clara, com 1px de margem dentro da célula. Parametrizado em `size` pra
+ * servir tanto o campo (JB_CELL_PX) quanto as minis do preview (E09 T09.4,
+ * JB_PREVIEW_CELL_PX). */
+static void draw_block_sized(SDL_Renderer *ren, int px, int py, int size, SDL_Color c) {
+    SDL_Rect fill = {px + 1, py + 1, size - 2, size - 2};
     SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
     SDL_RenderFillRect(ren, &fill);
 
     SDL_SetRenderDrawColor(ren, (Uint8)(c.r + (255 - c.r) / 3), (Uint8)(c.g + (255 - c.g) / 3),
                            (Uint8)(c.b + (255 - c.b) / 3), 255);
     SDL_RenderDrawRect(ren, &fill);
+}
+
+static void draw_block(SDL_Renderer *ren, int px, int py, SDL_Color c) {
+    draw_block_sized(ren, px, py, JB_CELL_PX, c);
+}
+
+/* T09.1: contorno na cor cheia da peça, preenchimento a ~20% de alfa —
+ * visual deliberadamente diferente de draw_block (que usa borda clareada,
+ * alfa cheio). SDL_BLENDMODE_BLEND já está ligado globalmente em
+ * render_init. */
+static void draw_ghost_block(SDL_Renderer *ren, int px, int py, SDL_Color c) {
+    SDL_Rect fill = {px + 1, py + 1, JB_CELL_PX - 2, JB_CELL_PX - 2};
+    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, JB_GHOST_ALPHA);
+    SDL_RenderFillRect(ren, &fill);
+    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
+    SDL_RenderDrawRect(ren, &fill);
+}
+
+/* A09.3: se o ghost coincide com a posição da peça ativa (já está encostada),
+ * não desenha nada — sem isso o contorno pisca por cima da peça real. */
+static void draw_ghost_piece(Renderer *r, const Board *b, const ActivePiece *active) {
+    ActivePiece ghost = board_ghost_position(b, active);
+    if (ghost.row == active->row)
+        return;
+
+    int rows[4], cols[4];
+    int n = piece_cells(ghost.type, ghost.rot, rows, cols);
+    SDL_Color c = render_piece_color(ghost.type);
+    for (int i = 0; i < n; ++i) {
+        int br = ghost.row + rows[i];
+        int bc = ghost.col + cols[i];
+        if (br < JB_BUFFER_ROWS || br >= JB_TOTAL_ROWS || bc < 0 || bc >= JB_COLS)
+            continue;
+        draw_ghost_block(r->sdl, bc * JB_CELL_PX, (br - JB_BUFFER_ROWS) * JB_CELL_PX, c);
+    }
 }
 
 /* Campo 10x20 (docs/00 §3). Só as linhas visíveis; o buffer fica oculto. */
@@ -466,6 +503,45 @@ static void format_thousands(long value, char *out, size_t out_size) {
     out[oi] = '\0';
 }
 
+/* Largura em pixels que `text` ocupa em `font`, sem desenhar nada — usada só
+ * pra centralizar. 0 se a fonte não carregou (mesma regra de ttf_draw). */
+static int ttf_text_width(TTF_Font *font, const char *text) {
+    if (!font || !text || !*text)
+        return 0;
+    int w = 0, h = 0;
+    TTF_SizeUTF8(font, text, &w, &h);
+    return w;
+}
+
+/* Desenha `text` centralizado em `cx`, sem nunca ultrapassar a borda esquerda
+ * — uma linha longa demais para o campo (320px) encolhe pra esquerda em vez
+ * de sair da janela. */
+static int ttf_draw_centered(Renderer *r, TTF_Font *font, const char *text, int cx, int y,
+                             SDL_Color color) {
+    int x = cx - ttf_text_width(font, text) / 2;
+    if (x < 4)
+        x = 4;
+    return ttf_draw(r, font, text, x, y, color);
+}
+
+/* Sem isso a tela inicial mostrava só a palavra "MENU" crua sobre o campo
+ * vazio, sem indicar como começar — overlay centralizado no campo com o
+ * call-to-action e um lembrete rápido dos controles. Só `font_label` (15pt):
+ * o campo tem 320px, e "PRESS ENTER TO START" já quase enche isso — no
+ * `font_score` (26pt) transbordava a janela pela esquerda. */
+static void draw_menu_overlay(Renderer *r) {
+    const int fw = JB_COLS * JB_CELL_PX;
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
+    const int cx = fw / 2;
+    const SDL_Color prompt_c = {225, 228, 235, 255};
+    const SDL_Color hint_c = {110, 118, 138, 255};
+
+    int y = fh / 2 - 30;
+    y += ttf_draw_centered(r, r->font_label, "PRESS ENTER TO START", cx, y, prompt_c) + 14;
+    y += ttf_draw_centered(r, r->font_label, "ARROWS MOVE   X/Z ROTATE", cx, y, hint_c) + 4;
+    ttf_draw_centered(r, r->font_label, "DOWN SOFT DROP", cx, y, hint_c);
+}
+
 /* Retângulo vazio com borda — placeholder de slot (next/hold) até a E09
  * desenhar as peças de verdade dentro dele. */
 static void draw_slot(SDL_Renderer *ren, int x, int y, int w, int h) {
@@ -474,6 +550,41 @@ static void draw_slot(SDL_Renderer *ren, int x, int y, int w, int h) {
     SDL_RenderFillRect(ren, &fill);
     SDL_SetRenderDrawColor(ren, 75, 82, 105, 255);
     SDL_RenderDrawRect(ren, &fill);
+}
+
+/* Desenha `type` centralizado dentro do slot (x,y,slot_w,slot_h), usando a
+ * bounding box REAL da peça (E09 T09.5) — não a caixa 4x4 de JB_SHAPES, que
+ * deixaria o I e o O visivelmente fora do centro. Sempre em ROT_0: peças
+ * guardadas/na fila não têm rotação própria. PIECE_NONE só desenha o slot
+ * vazio. */
+static void draw_piece_preview(Renderer *r, PieceType type, int x, int y, int slot_w, int slot_h,
+                               int cell_px) {
+    draw_slot(r->sdl, x, y, slot_w, slot_h);
+    if (type == PIECE_NONE)
+        return;
+
+    int rows[4], cols[4];
+    int n = piece_cells(type, ROT_0, rows, cols);
+    int min_r = rows[0], max_r = rows[0], min_c = cols[0], max_c = cols[0];
+    for (int i = 1; i < n; ++i) {
+        if (rows[i] < min_r)
+            min_r = rows[i];
+        if (rows[i] > max_r)
+            max_r = rows[i];
+        if (cols[i] < min_c)
+            min_c = cols[i];
+        if (cols[i] > max_c)
+            max_c = cols[i];
+    }
+    int box_w = (max_c - min_c + 1) * cell_px;
+    int box_h = (max_r - min_r + 1) * cell_px;
+    int ox = x + (slot_w - box_w) / 2;
+    int oy = y + (slot_h - box_h) / 2;
+
+    SDL_Color c = render_piece_color(type);
+    for (int i = 0; i < n; ++i)
+        draw_block_sized(r->sdl, ox + (cols[i] - min_c) * cell_px, oy + (rows[i] - min_r) * cell_px,
+                         cell_px, c);
 }
 
 /* T08.5: "shown_score" persegue g->score com decaimento exponencial de
@@ -512,8 +623,9 @@ static void draw_hud_panel(Renderer *r, const Game *g) {
         y += (GLYPH_ROWS + 1) * 2 + 6;
     }
 
+    const char *subtitle = (g->state == STATE_MENU) ? "" : state_name(g->state);
     y += ttf_draw(r, r->font_title, "JARBRIS", x0, y, title_c) + 4;
-    y += ttf_draw(r, r->font_label, state_name(g->state), x0, y, label_c) + 18;
+    y += ttf_draw(r, r->font_label, subtitle, x0, y, label_c) + 18;
 
     update_score_anim(r, g->score);
     char score_buf[32];
@@ -528,16 +640,24 @@ static void draw_hud_panel(Renderer *r, const Game *g) {
     y += ttf_draw(r, r->font_label, line_buf, x0, y, value_c) + 22;
 
     y += ttf_draw(r, r->font_label, "NEXT", x0, y, label_c) + 6;
-    const int slot = JB_CELL_PX - 4;
-    for (int i = 0; i < JB_NEXT_QUEUE_SIZE; ++i) {
-        draw_slot(r->sdl, x0, y, slot, slot);
-        y += slot + 6;
+
+    PieceType next_types[JB_NEXT_QUEUE_SIZE];
+    bag_peek(&g->bag, next_types, JB_NEXT_QUEUE_SIZE);
+
+    const int big_w = 4 * JB_CELL_PX, big_h = 2 * JB_CELL_PX; /* cabe qualquer peça em ROT_0 */
+    draw_piece_preview(r, next_types[0], x0, y, big_w, big_h, JB_CELL_PX);
+    y += big_h + 10;
+
+    const int small_w = 4 * JB_PREVIEW_CELL_PX, small_h = 2 * JB_PREVIEW_CELL_PX;
+    for (int i = 1; i < JB_NEXT_QUEUE_SIZE; ++i) {
+        draw_piece_preview(r, next_types[i], x0, y, small_w, small_h, JB_PREVIEW_CELL_PX);
+        y += small_h + 6;
     }
     y += 12;
 
     y += ttf_draw(r, r->font_label, "HOLD", x0, y, label_c) + 6;
-    draw_slot(r->sdl, x0, y, slot, slot);
-    y += slot + 22;
+    draw_piece_preview(r, g->hold.piece, x0, y, small_w, small_h, JB_PREVIEW_CELL_PX);
+    y += small_h + 22;
 
     y += ttf_draw(r, r->font_label, "BEST", x0, y, label_c) + 2;
     ttf_draw(r, r->font_label, "—", x0, y, label_c);
@@ -548,8 +668,12 @@ void render_frame(Renderer *r, const Game *g, double alpha) {
     SDL_RenderClear(r->sdl);
 
     draw_field(r, &g->board);
-    if (g->has_active)
+    if (g->state == STATE_MENU)
+        draw_menu_overlay(r);
+    if (g->has_active) {
+        draw_ghost_piece(r, &g->board, &g->active);
         draw_active_piece(r, &g->active);
+    }
     if (g->state == STATE_LINE_CLEAR)
         draw_line_clear_anim(r, g, alpha);
     draw_hud_panel(r, g);

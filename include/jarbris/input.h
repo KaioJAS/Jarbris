@@ -20,6 +20,8 @@ typedef struct InputState {
     bool move_left_pressed;    /* ← — borda (1 passo/tecla; DAS na E10) */
     bool move_right_pressed;   /* → — borda                          */
     bool soft_drop_held;       /* ↓ — estado contínuo                 */
+    bool hard_drop_pressed;    /* Espaço — borda de subida           */
+    bool hold_pressed;         /* C / Shift — borda de subida        */
     int debug_fill;            /* teclas 1..7 => 0..6; -1 se nenhuma (E03 T03.5) */
 } InputState;
 

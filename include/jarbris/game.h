@@ -27,6 +27,13 @@ typedef struct {
     double duration; /* JB_CLEAR_ANIM_SEC, ou mais no Quad */
 } LineClearAnim;
 
+/* Hold (E09 T09.3). `used` trava até o próximo lock — sem isso o jogador
+ * alterna infinitamente entre duas peças (docs/00 §12). */
+typedef struct {
+    PieceType piece; /* PIECE_NONE se vazio */
+    bool used;
+} Hold;
+
 typedef struct {
     GameState state;
     Board board;
@@ -34,6 +41,7 @@ typedef struct {
     Bag bag;
     ActivePiece active;
     bool has_active;
+    Hold hold;
     uint64_t seed; /* semente da bag; reusada ao reiniciar */
 
     double gravity_accum; /* acumulador de gravidade, em segundos */

@@ -36,7 +36,9 @@
 #define JB_SCORE_HARD_DROP 2
 
 #define JB_CELL_PX 32
-#define JB_HUD_PX 200 /* largura do painel lateral de HUD, em pixels */
+#define JB_HUD_PX 200         /* largura do painel lateral de HUD, em pixels */
+#define JB_GHOST_ALPHA 51     /* ~20% de 255 — preenchimento do ghost (E09 T09.1) */
+#define JB_PREVIEW_CELL_PX 19 /* ~60% de JB_CELL_PX — minis de next[1..4]/hold (E09 T09.4) */
 #define JB_CLEAR_ANIM_SEC 0.3
 #define JB_CLEAR_ANIM_QUAD_MULT 1.3 /* Quad dura um pouco mais (docs/00 §12/E07 T07.4) */
 

@@ -16,6 +16,8 @@ void input_poll(InputState *in) {
     in->rot_ccw_pressed = false;
     in->move_left_pressed = false;
     in->move_right_pressed = false;
+    in->hard_drop_pressed = false;
+    in->hold_pressed = false;
     in->debug_fill = -1;
 
     SDL_Event e;
@@ -52,6 +54,14 @@ void input_poll(InputState *in) {
                 break;
             case SDLK_RIGHT:
                 in->move_right_pressed = true;
+                break;
+            case SDLK_SPACE:
+                in->hard_drop_pressed = true;
+                break;
+            case SDLK_c:
+            case SDLK_LSHIFT:
+            case SDLK_RSHIFT:
+                in->hold_pressed = true;
                 break;
             case SDLK_1:
             case SDLK_2:

@@ -107,3 +107,15 @@ void board_debug_fill(Board *b, PieceType t, uint32_t *rng) {
     int col = (int)(xorshift32(rng) % JB_COLS);
     b->cells[row][col] = t;
 }
+
+ActivePiece board_ghost_position(const Board *b, const ActivePiece *p) {
+    ActivePiece ghost = *p;
+    for (int i = 0; i < JB_TOTAL_ROWS; ++i) {
+        ActivePiece cand = ghost;
+        cand.row += 1;
+        if (board_collides(b, &cand))
+            break;
+        ghost = cand;
+    }
+    return ghost;
+}

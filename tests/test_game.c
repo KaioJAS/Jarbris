@@ -3,10 +3,12 @@
 
 #include <stdio.h>
 
+#include "jarbris/bag.h"
 #include "jarbris/board.h"
 #include "jarbris/config.h"
 #include "jarbris/game.h"
 #include "jarbris/input.h"
+#include "jarbris/piece.h"
 
 static int fails = 0;
 #define CHECK(cond, msg)                                                                           \
@@ -103,6 +105,212 @@ int main(void) {
               "A07.9 linha realmente sumiu");
         CHECK(clear_ticks >= 15 && clear_ticks <= 22,
               "A07.6 animação dura ~JB_CLEAR_ANIM_SEC (0.3s ~ 18 ticks), sem travar o loop");
+    }
+
+    /* --- E09: ghost, hard drop, hold, next queue --- */
+
+    /* T1 — ghost em campo vazio para na última linha */
+    {
+        Board b;
+        board_clear(&b);
+        ActivePiece p = {.type = PIECE_I, .rot = ROT_0, .row = JB_SPAWN_ROW, .col = JB_SPAWN_COL};
+        ActivePiece ghost = board_ghost_position(&b, &p);
+        CHECK(ghost.row == JB_TOTAL_ROWS - 2, "T1 ghost para na última linha possível");
+        CHECK(!board_collides(&b, &ghost), "T1 posição do ghost não colide");
+        ActivePiece one_more = ghost;
+        one_more.row += 1;
+        CHECK(board_collides(&b, &one_more), "T1 uma linha abaixo do ghost já colide");
+    }
+
+    /* T2 — ghost com pilha para exatamente em cima dela */
+    {
+        Board b;
+        board_clear(&b);
+        for (int c = 0; c < JB_COLS; ++c)
+            board_set(&b, JB_TOTAL_ROWS - 1, c, PIECE_Z);
+        ActivePiece p = {.type = PIECE_I, .rot = ROT_0, .row = JB_SPAWN_ROW, .col = JB_SPAWN_COL};
+        ActivePiece ghost = board_ghost_position(&b, &p);
+        CHECK(ghost.row == JB_TOTAL_ROWS - 3, "T2 ghost para exatamente em cima da pilha");
+    }
+
+    /* T3 — ghost preserva tipo e rotação da peça */
+    {
+        Board b;
+        board_clear(&b);
+        ActivePiece p = {.type = PIECE_L, .rot = ROT_R, .row = 5, .col = 4};
+        ActivePiece ghost = board_ghost_position(&b, &p);
+        CHECK(ghost.type == PIECE_L && ghost.rot == ROT_R, "T3 ghost preserva tipo e rotação");
+        CHECK(ghost.col == p.col, "T3 ghost preserva coluna (só desce)");
+    }
+
+    /* T4 — hard drop = ghost position e trava (sem lock delay) */
+    {
+        game_init(&g, 11);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        g.active =
+            (ActivePiece){.type = PIECE_O, .rot = ROT_0, .row = JB_SPAWN_ROW, .col = JB_SPAWN_COL};
+        g.has_active = true;
+        ActivePiece expected = board_ghost_position(&g.board, &g.active);
+
+        InputState hd = none();
+        hd.hard_drop_pressed = true;
+        game_update(&g, &hd, 1.0 / 60.0);
+
+        int rr[4], cc[4];
+        int n = piece_cells(expected.type, expected.rot, rr, cc);
+        bool locked = true;
+        for (int i = 0; i < n; ++i)
+            if (board_get(&g.board, expected.row + rr[i], expected.col + cc[i]) != PIECE_O)
+                locked = false;
+        CHECK(locked, "T4 hard drop trava exatamente na posição do ghost");
+        CHECK(!g.has_active, "A09.4 hard drop trava no MESMO tick, sem lock delay");
+    }
+
+    /* T5 — hard drop soma 2 x distância */
+    {
+        game_init(&g, 12);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        g.score = 0;
+        g.active =
+            (ActivePiece){.type = PIECE_O, .rot = ROT_0, .row = JB_SPAWN_ROW, .col = JB_SPAWN_COL};
+        g.has_active = true;
+        ActivePiece ghost = board_ghost_position(&g.board, &g.active);
+        int dist = ghost.row - g.active.row;
+
+        InputState hd = none();
+        hd.hard_drop_pressed = true;
+        game_update(&g, &hd, 1.0 / 60.0);
+        CHECK(g.score == dist * JB_SCORE_HARD_DROP,
+              "A09.5 hard drop soma JB_SCORE_HARD_DROP x distância");
+    }
+
+    /* T6 — hold vazio: guarda A, ativa vira B (próxima da fila) */
+    {
+        game_init(&g, 21);
+        g.state = STATE_PLAYING;
+        game_spawn_piece(&g);
+        PieceType a = g.active.type;
+        PieceType peek[1];
+        bag_peek(&g.bag, peek, 1);
+        PieceType expected_b = peek[0];
+
+        InputState hold_in = none();
+        hold_in.hold_pressed = true;
+        game_update(&g, &hold_in, 1.0 / 60.0);
+
+        CHECK(g.hold.piece == a, "T6 hold vazio guarda a peça que estava ativa");
+        CHECK(g.active.type == expected_b, "T6 ativa vira a próxima da fila (bag_peek(1))");
+        CHECK(g.hold.used, "T6 hold fica marcado usado nesta peça");
+    }
+
+    /* T7 — hold com A guardado: ativa B -> hold vira B, ativa vira A */
+    {
+        game_init(&g, 22);
+        g.state = STATE_PLAYING;
+        game_spawn_piece(&g);
+        g.hold.piece = PIECE_T;
+        g.hold.used = false;
+        PieceType b = g.active.type;
+
+        InputState hold_in = none();
+        hold_in.hold_pressed = true;
+        game_update(&g, &hold_in, 1.0 / 60.0);
+
+        CHECK(g.hold.piece == b, "T7 a peça que estava ativa vai para o hold");
+        CHECK(g.active.type == PIECE_T, "T7 a que estava no hold vira a ativa");
+        CHECK(g.hold.used, "T7 hold fica marcado usado");
+    }
+
+    /* T8 — segundo hold na mesma peça é ignorado */
+    {
+        game_init(&g, 23);
+        g.state = STATE_PLAYING;
+        game_spawn_piece(&g);
+        InputState hold_in = none();
+        hold_in.hold_pressed = true;
+        game_update(&g, &hold_in, 1.0 / 60.0);
+        PieceType active_after = g.active.type;
+        PieceType held_after = g.hold.piece;
+
+        InputState hold_in2 = none();
+        hold_in2.hold_pressed = true;
+        game_update(&g, &hold_in2, 1.0 / 60.0); /* pede hold de novo, sem ter travado nada */
+        CHECK(g.active.type == active_after, "A09.8 segundo hold não muda a ativa");
+        CHECK(g.hold.piece == held_after, "A09.8 segundo hold não muda o hold");
+    }
+
+    /* T9 — após lock, hold volta a estar disponível */
+    {
+        game_init(&g, 24);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        g.active =
+            (ActivePiece){.type = PIECE_O, .rot = ROT_0, .row = JB_SPAWN_ROW, .col = JB_SPAWN_COL};
+        g.has_active = true;
+
+        InputState hold_in = none();
+        hold_in.hold_pressed = true;
+        game_update(&g, &hold_in, 1.0 / 60.0);
+        CHECK(g.hold.used, "T9 pré-condição: hold usado");
+
+        InputState hd = none();
+        hd.hard_drop_pressed = true;
+        game_update(&g, &hd, 1.0 / 60.0);
+        CHECK(!g.hold.used, "A09.9 hold libera assim que a peça trava");
+    }
+
+    /* T10 — peça do hold nasce em ROT_0 na posição de spawn */
+    {
+        game_init(&g, 27);
+        g.state = STATE_PLAYING;
+        game_spawn_piece(&g);
+        g.hold.piece = PIECE_J;
+        g.hold.used = false;
+        g.active.rot = ROT_2; /* estado propositalmente fora do spawn, pra provar que reseta */
+        g.active.row = 8;
+        g.active.col = 6;
+
+        InputState hold_in = none();
+        hold_in.hold_pressed = true;
+        game_update(&g, &hold_in, 1.0 / 60.0);
+
+        CHECK(g.active.type == PIECE_J, "T10 puxa a peça certa do hold");
+        CHECK(g.active.rot == ROT_0, "A09.10 nasce em ROT_0");
+        CHECK(g.active.row == JB_SPAWN_ROW && g.active.col == JB_SPAWN_COL,
+              "T10 nasce na posição de spawn");
+    }
+
+    /* T11 — bag_peek(5) alimenta a queue sem repetir peça errada (integração
+     * Game <-> Bag: garante que não existe uma fila paralela desincronizada) */
+    {
+        game_init(&g, 28);
+        g.state = STATE_PLAYING;
+        game_spawn_piece(&g);
+
+        PieceType queue[JB_NEXT_QUEUE_SIZE];
+        bag_peek(&g.bag, queue, JB_NEXT_QUEUE_SIZE);
+
+        for (int i = 0; i < 3; ++i) {
+            PieceType expected = queue[i];
+            board_clear(&g.board); /* garante hard drop sem colisão latente */
+            InputState hd = none();
+            hd.hard_drop_pressed = true;
+            game_update(&g, &hd, 1.0 / 60.0); /* trava */
+            InputState idle = none();
+            game_update(&g, &idle, 1.0 / 60.0); /* spawna a próxima no tick seguinte */
+            CHECK(g.active.type == expected, "T11 next queue prevê corretamente a peça seguinte");
+        }
+
+        PieceType queue_now[JB_NEXT_QUEUE_SIZE];
+        bag_peek(&g.bag, queue_now, JB_NEXT_QUEUE_SIZE);
+        PieceType expected_after_hold = queue_now[0];
+        InputState hold_in = none();
+        hold_in.hold_pressed = true;
+        game_update(&g, &hold_in, 1.0 / 60.0);
+        CHECK(g.active.type == expected_after_hold,
+              "T11 hold consome exatamente a peça que a queue anunciava");
     }
 
     if (fails == 0)

@@ -50,4 +50,9 @@ void board_clear_lines(Board *b, const int rows[], int count);
  * `rng` é um estado xorshift32 do chamador. */
 void board_debug_fill(Board *b, PieceType t, uint32_t *rng);
 
+/* Copia `p` e desce a cópia até a posição mais baixa sem colidir — a "sombra"
+ * do hard drop (E09 T09.1). Não muta `*p`; type/rot/col preservados, só row
+ * muda. */
+ActivePiece board_ghost_position(const Board *b, const ActivePiece *p);
+
 #endif /* JARBRIS_BOARD_H */

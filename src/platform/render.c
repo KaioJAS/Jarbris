@@ -236,20 +236,23 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
         r->fps_t0 = now;
     }
 
-    char buf[256];
+    char buf[320];
     snprintf(buf, sizeof(buf),
              "FPS   %.0f\n"
              "TICK  %llu\n"
-             "ELAP  %.2f\n"
-             "ACCUM %.4f\n"
              "ALPHA %.2f\n"
-             "STATE %s",
-             r->fps, (unsigned long long)g->tick, g->elapsed, alpha * JB_FIXED_DT, alpha,
-             state_name(g->state));
+             "STATE %s\n"
+             "LEVEL %d\n"
+             "GACC  %.4f\n"
+             "GRND  %d\n"
+             "LOCKT %.2f\n"
+             "RESET %d",
+             r->fps, (unsigned long long)g->tick, alpha, state_name(g->state), g->level,
+             g->gravity_accum, g->lock.grounded ? 1 : 0, g->lock.lock_timer, g->lock.lock_resets);
 
     const int scale = 2;
     const int pad = 6;
-    SDL_Rect bg = {6, 6, 68 * scale, (GLYPH_ROWS + 1) * scale * 6 + pad};
+    SDL_Rect bg = {6, 6, 68 * scale, (GLYPH_ROWS + 1) * scale * 9 + pad};
     SDL_SetRenderDrawColor(r->sdl, 0, 0, 0, 180);
     SDL_RenderFillRect(r->sdl, &bg);
 

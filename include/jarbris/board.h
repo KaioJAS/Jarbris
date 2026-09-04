@@ -31,6 +31,9 @@ void board_set(Board *b, int row, int col, PieceType t);
  * sobre uma célula ocupada. Células acima do topo do buffer NÃO colidem. */
 bool board_collides(const Board *b, const ActivePiece *p);
 
+/* Grava as 4 células da peça no board com o seu PieceType (E05 T05.4). */
+void board_lock_piece(Board *b, const ActivePiece *p);
+
 /* Debug (E03 T03.5): pinta uma célula visível aleatória com `t`.
  * `rng` é um estado xorshift32 do chamador. */
 void board_debug_fill(Board *b, PieceType t, uint32_t *rng);

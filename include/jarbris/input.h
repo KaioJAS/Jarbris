@@ -17,6 +17,9 @@ typedef struct InputState {
     bool toggle_debug_pressed; /* F3 — borda de subida neste poll    */
     bool rot_cw_pressed;       /* X / ↑ — borda de subida            */
     bool rot_ccw_pressed;      /* Z / Ctrl — borda de subida         */
+    bool move_left_pressed;    /* ← — borda (1 passo/tecla; DAS na E10) */
+    bool move_right_pressed;   /* → — borda                          */
+    bool soft_drop_held;       /* ↓ — estado contínuo                 */
     int debug_fill;            /* teclas 1..7 => 0..6; -1 se nenhuma (E03 T03.5) */
 } InputState;
 

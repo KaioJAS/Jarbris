@@ -43,6 +43,13 @@ bool board_collides(const Board *b, const ActivePiece *p) {
     return false;
 }
 
+void board_lock_piece(Board *b, const ActivePiece *p) {
+    int r[4], c[4];
+    int n = piece_cells(p->type, p->rot, r, c);
+    for (int i = 0; i < n; ++i)
+        board_set(b, p->row + r[i], p->col + c[i], p->type);
+}
+
 static uint32_t xorshift32(uint32_t *s) {
     uint32_t x = *s ? *s : 0x9E3779B9u;
     x ^= x << 13;

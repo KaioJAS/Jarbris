@@ -3,7 +3,14 @@
 #include <stddef.h>
 
 #include "jarbris/config.h"
+#include "jarbris/scoring.h"
 #include "jarbris/srs.h"
+
+static void lock_reset(LockState *l) {
+    l->lock_timer = 0.0;
+    l->lock_resets = 0;
+    l->grounded = false;
+}
 
 void game_init(Game *g, uint64_t seed) {
     g->state = STATE_MENU;
@@ -12,6 +19,9 @@ void game_init(Game *g, uint64_t seed) {
     g->seed = seed;
     bag_init(&g->bag, seed);
     g->has_active = false;
+
+    g->gravity_accum = 0.0;
+    lock_reset(&g->lock);
 
     g->tick = 0;
     g->elapsed = 0.0;
@@ -26,6 +36,9 @@ bool game_spawn_piece(Game *g) {
     g->active.col = JB_SPAWN_COL;
     g->active.row = JB_SPAWN_ROW;
 
+    g->gravity_accum = 0.0;
+    lock_reset(&g->lock);
+
     if (board_collides(&g->board, &g->active)) {
         g->has_active = false;
         return false; /* block out — E11 */
@@ -34,13 +47,37 @@ bool game_spawn_piece(Game *g) {
     return true;
 }
 
-/* Começa uma partida do zero (campo limpo, bag reembaralhada da semente). */
 static void game_start(Game *g) {
     board_clear(&g->board);
     bag_init(&g->bag, g->seed);
     g->has_active = false;
     g->state = STATE_PLAYING;
     game_spawn_piece(g);
+}
+
+static bool piece_can_fall(const Game *g) {
+    ActivePiece down = g->active;
+    down.row += 1;
+    return !board_collides(&g->board, &down);
+}
+
+/* Movimento/rotação bem-sucedidos com a peça apoiada contam como move reset,
+ * até JB_LOCK_RESET_LIMIT vezes (docs/00 §10). */
+static void on_successful_move(Game *g) {
+    if (g->lock.grounded && g->lock.lock_resets < JB_LOCK_RESET_LIMIT) {
+        g->lock.lock_timer = 0.0;
+        g->lock.lock_resets += 1;
+    }
+}
+
+static bool try_shift(Game *g, int dcol) {
+    ActivePiece cand = g->active;
+    cand.col += dcol;
+    if (board_collides(&g->board, &cand))
+        return false;
+    g->active = cand;
+    on_successful_move(g);
+    return true;
 }
 
 static void game_play_step(Game *g, const InputState *in) {
@@ -53,16 +90,53 @@ static void game_play_step(Game *g, const InputState *in) {
         game_spawn_piece(g);
         return;
     }
-    /* Demo da E04: Enter descarta a peça atual e traz a próxima, sem lock.
-     * A E05 substitui isto por gravidade + lock delay + auto-spawn. */
-    if (in->confirm_pressed) {
-        g->has_active = false;
-        return;
+
+    /* 1. Movimento lateral — um passo por tecla (DAS/ARR só na E10). */
+    if (in->move_left_pressed)
+        try_shift(g, -1);
+    if (in->move_right_pressed)
+        try_shift(g, +1);
+
+    /* 2. Rotação básica (kicks na E06). */
+    if (in->rot_cw_pressed && srs_try_rotate(&g->board, &g->active, ROTATE_CW))
+        on_successful_move(g);
+    if (in->rot_ccw_pressed && srs_try_rotate(&g->board, &g->active, ROTATE_CCW))
+        on_successful_move(g);
+
+    /* 3. Gravidade acumulada. `while` (não `if`): em nível alto o delay fica
+     *    menor que o dt fixo e a peça desce várias linhas por tick. */
+    double delay = gravity_delay_seconds(g->level);
+    if (in->soft_drop_held) {
+        double sd = delay / JB_SOFT_DROP_FACTOR;
+        if (sd < delay) /* piso: nunca mais lento que a gravidade natural */
+            delay = sd;
     }
-    if (in->rot_cw_pressed)
-        srs_try_rotate(&g->board, &g->active, ROTATE_CW);
-    if (in->rot_ccw_pressed)
-        srs_try_rotate(&g->board, &g->active, ROTATE_CCW);
+
+    g->gravity_accum += JB_FIXED_DT;
+    for (int steps = 0; g->gravity_accum >= delay && steps < JB_TOTAL_ROWS; ++steps) {
+        if (!piece_can_fall(g)) {
+            g->gravity_accum = 0.0;
+            break;
+        }
+        g->active.row += 1;
+        g->gravity_accum -= delay;
+    }
+
+    /* 4. Apoio e lock delay. */
+    if (piece_can_fall(g)) {
+        g->lock.grounded = false;
+        g->lock.lock_timer = 0.0;
+    } else {
+        if (!g->lock.grounded) {
+            g->lock.grounded = true;
+            g->lock.lock_timer = 0.0;
+        }
+        g->lock.lock_timer += JB_FIXED_DT;
+        if (g->lock.lock_timer >= JB_LOCK_DELAY_SEC) {
+            board_lock_piece(&g->board, &g->active);
+            g->has_active = false; /* próxima peça nasce no tick seguinte */
+        }
+    }
 }
 
 void game_update(Game *g, const InputState *in, double dt) {

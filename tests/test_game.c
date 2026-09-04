@@ -43,15 +43,6 @@ int main(void) {
     CHECK(g.active.col == JB_SPAWN_COL, "peça nasce na coluna de spawn");
     CHECK(g.active.type >= PIECE_I && g.active.type < PIECE_COUNT, "tipo de peça válido");
 
-    /* Demo E04: Enter descarta a atual e traz a próxima, sem sair de PLAYING */
-    in = none();
-    in.confirm_pressed = true;
-    game_update(&g, &in, 1.0 / 60.0); /* descarta */
-    InputState idle = none();
-    game_update(&g, &idle, 1.0 / 60.0); /* re-spawn */
-    CHECK(g.state == STATE_PLAYING, "Enter no PLAYING não muda de estado");
-    CHECK(g.has_active, "após descartar, nasce a próxima");
-
     /* PLAYING --Esc--> MENU */
     in = none();
     in.back_pressed = true;

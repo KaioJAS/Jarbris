@@ -3,12 +3,7 @@
 #include <SDL2/SDL.h>
 
 void input_init(InputState *in) {
-    in->quit = false;
-    in->confirm_pressed = false;
-    in->back_pressed = false;
-    in->toggle_debug_pressed = false;
-    in->rot_cw_pressed = false;
-    in->rot_ccw_pressed = false;
+    *in = (InputState){0};
     in->debug_fill = -1;
 }
 
@@ -19,6 +14,8 @@ void input_poll(InputState *in) {
     in->toggle_debug_pressed = false;
     in->rot_cw_pressed = false;
     in->rot_ccw_pressed = false;
+    in->move_left_pressed = false;
+    in->move_right_pressed = false;
     in->debug_fill = -1;
 
     SDL_Event e;
@@ -50,6 +47,12 @@ void input_poll(InputState *in) {
             case SDLK_RCTRL:
                 in->rot_ccw_pressed = true;
                 break;
+            case SDLK_LEFT:
+                in->move_left_pressed = true;
+                break;
+            case SDLK_RIGHT:
+                in->move_right_pressed = true;
+                break;
             case SDLK_1:
             case SDLK_2:
             case SDLK_3:
@@ -67,4 +70,8 @@ void input_poll(InputState *in) {
             break;
         }
     }
+
+    /* Estado contínuo: soft drop enquanto ↓ estiver pressionada. */
+    const Uint8 *ks = SDL_GetKeyboardState(NULL);
+    in->soft_drop_held = ks[SDL_SCANCODE_DOWN] != 0;
 }

@@ -9,6 +9,15 @@
 /* Orquestrador: máquina de estados, timers, coordena board/piece/srs/bag/scoring.
  * NÃO chama SDL. */
 
+/* Lock delay com move reset "extended placement" (docs/00 §10).
+ * Divergência consciente: `lock_resets` NÃO volta quando a peça desce (o
+ * "extended placement" oficial devolve o contador ao alcançar uma linha nova). */
+typedef struct {
+    double lock_timer; /* conta até JB_LOCK_DELAY_SEC enquanto grounded */
+    int lock_resets;   /* teto: JB_LOCK_RESET_LIMIT                     */
+    bool grounded;     /* a peça está apoiada e não pode descer        */
+} LockState;
+
 typedef struct {
     GameState state;
     Board board;
@@ -17,6 +26,9 @@ typedef struct {
     ActivePiece active;
     bool has_active;
     uint64_t seed; /* semente da bag; reusada ao reiniciar */
+
+    double gravity_accum; /* acumulador de gravidade, em segundos */
+    LockState lock;
 
     uint64_t tick;  /* passos fixos executados desde o início */
     double elapsed; /* segundos simulados                     */

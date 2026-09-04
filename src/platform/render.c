@@ -311,7 +311,9 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
         r->fps_t0 = now;
     }
 
-    char kick_buf[8];
+    char kick_buf[16]; /* cabe qualquer int (pior caso "-2147483648"), silencia
+                        * -Wformat-truncation em build Release (-O3) mesmo
+                        * sabendo que last_kick_index só vai de -1 a 4 */
     if (g->last_kick_index < 0)
         snprintf(kick_buf, sizeof(kick_buf), "FAIL");
     else

@@ -18,6 +18,15 @@ typedef struct {
     bool grounded;     /* a peça está apoiada e não pode descer        */
 } LockState;
 
+/* Animação de line clear (E07). Enquanto ativa, STATE_LINE_CLEAR pausa a
+ * simulação — só o timer avança. */
+typedef struct {
+    int rows[4];     /* linhas cheias, de cima para baixo */
+    int count;       /* 0 = nenhuma animação em andamento */
+    double timer;    /* segundos decorridos                */
+    double duration; /* JB_CLEAR_ANIM_SEC, ou mais no Quad */
+} LineClearAnim;
+
 typedef struct {
     GameState state;
     Board board;
@@ -29,6 +38,7 @@ typedef struct {
 
     double gravity_accum; /* acumulador de gravidade, em segundos */
     LockState lock;
+    LineClearAnim clear;
 
     /* Debug de rotação (E06 T06.4/T06.5). */
     int last_kick_index; /* 0..4 do último kick bem-sucedido; -1 = falhou/nenhum */

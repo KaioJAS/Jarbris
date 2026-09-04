@@ -38,6 +38,7 @@
 #define JB_CELL_PX 32
 #define JB_HUD_PX 200 /* largura do painel lateral de HUD, em pixels */
 #define JB_CLEAR_ANIM_SEC 0.3
+#define JB_CLEAR_ANIM_QUAD_MULT 1.3 /* Quad dura um pouco mais (docs/00 §12/E07 T07.4) */
 
 /* Cores estruturais. A paleta das 7 peças vive em render_piece_color (E03). */
 #define JB_WINDOW_BG_R 18

@@ -339,6 +339,35 @@ static void draw_active_piece(Renderer *r, const ActivePiece *p) {
     }
 }
 
+/* E07 T07.4: linhas cheias piscam em branco e encolhem horizontalmente a
+ * partir do centro. Quad recebe brilho maior (a duração maior já vem de
+ * g->clear.duration, calculada em game.c). */
+static void draw_line_clear_anim(Renderer *r, const Game *g, double alpha) {
+    double t = (g->clear.timer + alpha * JB_FIXED_DT) / g->clear.duration;
+    if (t < 0.0)
+        t = 0.0;
+    if (t > 1.0)
+        t = 1.0;
+    double eased = 1.0 - (1.0 - t) * (1.0 - t); /* ease-out quad */
+
+    bool is_quad = g->clear.count == 4;
+    Uint8 flash_alpha = (Uint8)((is_quad ? 255.0 : 210.0) * (1.0 - eased));
+
+    const int full_w = JB_COLS * JB_CELL_PX;
+    int w = (int)(full_w * (1.0 - eased));
+    int x0 = (full_w - w) / 2;
+
+    SDL_SetRenderDrawColor(r->sdl, 255, 255, 255, flash_alpha);
+    for (int i = 0; i < g->clear.count; ++i) {
+        int row = g->clear.rows[i];
+        if (row <
+            JB_BUFFER_ROWS) /* linha cheia no buffer: não deveria acontecer, mas não desenha */
+            continue;
+        SDL_Rect bar = {x0, (row - JB_BUFFER_ROWS) * JB_CELL_PX, w, JB_CELL_PX};
+        SDL_RenderFillRect(r->sdl, &bar);
+    }
+}
+
 /* Painel lateral. O HUD de verdade (score, next, hold) entra na E08. */
 static void draw_hud_panel(Renderer *r, const Game *g) {
     const int x0 = JB_COLS * JB_CELL_PX;
@@ -355,6 +384,8 @@ void render_frame(Renderer *r, const Game *g, double alpha) {
     draw_field(r, &g->board);
     if (g->has_active)
         draw_active_piece(r, &g->active);
+    if (g->state == STATE_LINE_CLEAR)
+        draw_line_clear_anim(r, g, alpha);
     draw_hud_panel(r, g);
 
     if (r->show_debug)

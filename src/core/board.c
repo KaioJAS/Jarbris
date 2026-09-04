@@ -50,6 +50,49 @@ void board_lock_piece(Board *b, const ActivePiece *p) {
         board_set(b, p->row + r[i], p->col + c[i], p->type);
 }
 
+int board_find_full_lines(const Board *b, int out_rows[4]) {
+    int count = 0;
+    for (int row = 0; row < JB_TOTAL_ROWS && count < 4; ++row) {
+        bool full = true;
+        for (int col = 0; col < JB_COLS; ++col) {
+            if (b->cells[row][col] == PIECE_NONE) {
+                full = false;
+                break;
+            }
+        }
+        if (full)
+            out_rows[count++] = row;
+    }
+    return count;
+}
+
+void board_clear_lines(Board *b, const int rows[], int count) {
+    if (count <= 0)
+        return;
+
+    bool removed[JB_TOTAL_ROWS] = {false};
+    for (int i = 0; i < count; ++i)
+        removed[rows[i]] = true;
+
+    /* Dois ponteiros, de baixo para cima: `read` varre todas as linhas;
+     * `write` só anda quando uma linha é mantida. Linhas removidas ficam para
+     * trás, então tudo que sobrevive "cai" o número certo de posições — sem
+     * precisar recalcular índice nenhum depois de remover mais de uma linha. */
+    int write = JB_TOTAL_ROWS - 1;
+    for (int read = JB_TOTAL_ROWS - 1; read >= 0; --read) {
+        if (removed[read])
+            continue;
+        if (write != read) {
+            for (int col = 0; col < JB_COLS; ++col)
+                b->cells[write][col] = b->cells[read][col];
+        }
+        --write;
+    }
+    for (int row = write; row >= 0; --row)
+        for (int col = 0; col < JB_COLS; ++col)
+            b->cells[row][col] = PIECE_NONE;
+}
+
 static uint32_t xorshift32(uint32_t *s) {
     uint32_t x = *s ? *s : 0x9E3779B9u;
     x ^= x << 13;

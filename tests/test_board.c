@@ -98,6 +98,129 @@ int main(void) {
                   "JB_SHAPES deveria ter 4 minos por (tipo, rot)");
         }
 
+    /* ---- E07: line clear ---- */
+
+    /* T1 — linha cheia detectada, count 1 */
+    {
+        board_clear(&b);
+        for (int c = 0; c < JB_COLS; ++c)
+            board_set(&b, 15, c, PIECE_S);
+        int rows[4];
+        int count = board_find_full_lines(&b, rows);
+        CHECK(count == 1 && rows[0] == 15, "T1 linha 15 cheia detectada");
+    }
+
+    /* T2 — linha com 1 buraco NÃO é detectada */
+    {
+        board_clear(&b);
+        for (int c = 0; c < JB_COLS; ++c)
+            if (c != 5)
+                board_set(&b, 15, c, PIECE_S);
+        int rows[4];
+        CHECK(board_find_full_lines(&b, rows) == 0, "T2 linha com buraco não conta");
+    }
+
+    /* T3 — 4 linhas cheias => count 4, rows em ordem crescente */
+    {
+        board_clear(&b);
+        for (int r = 15; r <= 18; ++r)
+            for (int c = 0; c < JB_COLS; ++c)
+                board_set(&b, r, c, PIECE_S);
+        int rows[4];
+        int count = board_find_full_lines(&b, rows);
+        CHECK(count == 4, "T3 count == 4");
+        CHECK(rows[0] == 15 && rows[1] == 16 && rows[2] == 17 && rows[3] == 18,
+              "T3 rows em ordem crescente");
+    }
+
+    /* T4 — remover 1 linha: bloco na linha acima desce 1 */
+    {
+        board_clear(&b);
+        board_set(&b, 10, 3, PIECE_J);
+        for (int c = 0; c < JB_COLS; ++c)
+            board_set(&b, 15, c, PIECE_S);
+        int rows[1] = {15};
+        board_clear_lines(&b, rows, 1);
+        CHECK(board_get(&b, 11, 3) == PIECE_J, "T4 bloco desceu 1 linha");
+        CHECK(board_get(&b, 10, 3) == PIECE_NONE, "T4 posição antiga ficou vazia");
+    }
+
+    /* T5 — remover 4 linhas: bloco acima desce 4 */
+    {
+        board_clear(&b);
+        board_set(&b, 5, 2, PIECE_L);
+        for (int r = 15; r <= 18; ++r)
+            for (int c = 0; c < JB_COLS; ++c)
+                board_set(&b, r, c, PIECE_S);
+        int rows[4] = {15, 16, 17, 18};
+        board_clear_lines(&b, rows, 4);
+        CHECK(board_get(&b, 9, 2) == PIECE_L, "T5 bloco desceu 4 linhas");
+    }
+
+    /* T6 — linhas não-adjacentes (15 e 18): compactação correta */
+    {
+        board_clear(&b);
+        board_set(&b, 5, 0, PIECE_T);  /* acima de tudo: desce 2      */
+        board_set(&b, 16, 1, PIECE_T); /* entre as duas linhas: desce 1 */
+        board_set(&b, 20, 2, PIECE_T); /* abaixo de tudo: não se move  */
+        for (int c = 0; c < JB_COLS; ++c) {
+            board_set(&b, 15, c, PIECE_S);
+            board_set(&b, 18, c, PIECE_S);
+        }
+        int rows[2] = {15, 18};
+        board_clear_lines(&b, rows, 2);
+        CHECK(board_get(&b, 7, 0) == PIECE_T, "T6 bloco acima de ambas desce 2");
+        CHECK(board_get(&b, 17, 1) == PIECE_T, "T6 bloco entre as duas desce 1");
+        CHECK(board_get(&b, 20, 2) == PIECE_T, "T6 bloco abaixo de ambas não se move");
+    }
+
+    /* T7 — bloco abaixo da linha removida fica no lugar (redundante com T6,
+     * mas isolado e explícito) */
+    {
+        board_clear(&b);
+        board_set(&b, 20, 4, PIECE_O);
+        for (int c = 0; c < JB_COLS; ++c)
+            board_set(&b, 15, c, PIECE_S);
+        int rows[1] = {15};
+        board_clear_lines(&b, rows, 1);
+        CHECK(board_get(&b, 20, 4) == PIECE_O, "T7 bloco abaixo não se move");
+    }
+
+    /* T8 — topo do buffer fica vazio após a compactação */
+    {
+        board_clear(&b);
+        for (int c = 0; c < JB_COLS; ++c)
+            board_set(&b, 15, c, PIECE_S);
+        int rows[1] = {15};
+        board_clear_lines(&b, rows, 1);
+        CHECK(board_get(&b, 0, 0) == PIECE_NONE, "T8 topo do buffer vazio");
+    }
+
+    /* T9 — perfect clear: board totalmente vazio */
+    {
+        for (int r = 0; r < JB_TOTAL_ROWS; ++r)
+            for (int c = 0; c < JB_COLS; ++c)
+                board_set(&b, r, c, PIECE_Z);
+        int rows[JB_TOTAL_ROWS];
+        for (int r = 0; r < JB_TOTAL_ROWS; ++r)
+            rows[r] = r;
+        board_clear_lines(&b, rows, JB_TOTAL_ROWS);
+        int empty = 1;
+        for (int r = 0; r < JB_TOTAL_ROWS; ++r)
+            for (int c = 0; c < JB_COLS; ++c)
+                if (b.cells[r][c] != PIECE_NONE)
+                    empty = 0;
+        CHECK(empty, "T9 perfect clear deixa o board 100% vazio");
+    }
+
+    /* T10 — count == 0 não modifica o board */
+    {
+        board_clear(&b);
+        board_set(&b, 12, 4, PIECE_L);
+        board_clear_lines(&b, NULL, 0);
+        CHECK(board_get(&b, 12, 4) == PIECE_L, "T10 count 0 não altera o board");
+    }
+
     if (fails == 0)
         puts("PASS");
     return fails ? 1 : 0;

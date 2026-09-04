@@ -22,6 +22,9 @@ void game_init(Game *g, uint64_t seed) {
 
     g->gravity_accum = 0.0;
     lock_reset(&g->lock);
+    g->clear.count = 0;
+    g->clear.timer = 0.0;
+    g->clear.duration = JB_CLEAR_ANIM_SEC;
     g->last_kick_index = -1;
     g->last_rot_from = ROT_0;
     g->last_rot_to = ROT_0;
@@ -141,8 +144,32 @@ static void game_play_step(Game *g, const InputState *in) {
         g->lock.lock_timer += JB_FIXED_DT;
         if (g->lock.lock_timer >= JB_LOCK_DELAY_SEC) {
             board_lock_piece(&g->board, &g->active);
-            g->has_active = false; /* próxima peça nasce no tick seguinte */
+            g->has_active = false; /* próxima peça (ou o clear) resolve no tick seguinte */
+
+            int rows[4];
+            int count = board_find_full_lines(&g->board, rows);
+            if (count > 0) {
+                g->state = STATE_LINE_CLEAR;
+                g->clear.count = count;
+                for (int i = 0; i < count; ++i)
+                    g->clear.rows[i] = rows[i];
+                g->clear.timer = 0.0;
+                g->clear.duration =
+                    (count == 4) ? JB_CLEAR_ANIM_SEC * JB_CLEAR_ANIM_QUAD_MULT : JB_CLEAR_ANIM_SEC;
+            }
         }
+    }
+}
+
+/* E07 T07.3: a simulação pausa — só o timer da animação avança. Input de
+ * movimento é ignorado (nem sequer é lido aqui). */
+static void game_line_clear_step(Game *g) {
+    g->clear.timer += JB_FIXED_DT;
+    if (g->clear.timer >= g->clear.duration) {
+        board_clear_lines(&g->board, g->clear.rows, g->clear.count);
+        g->clear.count = 0;
+        g->state = STATE_PLAYING;
+        game_spawn_piece(g);
     }
 }
 
@@ -163,8 +190,11 @@ void game_update(Game *g, const InputState *in, double dt) {
         game_play_step(g, in);
         break;
 
-    case STATE_COUNTDOWN:
     case STATE_LINE_CLEAR:
+        game_line_clear_step(g);
+        break;
+
+    case STATE_COUNTDOWN:
     case STATE_PAUSED:
     case STATE_GAME_OVER:
         break;

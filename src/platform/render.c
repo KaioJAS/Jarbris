@@ -114,14 +114,39 @@ static void draw_text(SDL_Renderer *ren, const char *s, int x, int y, int scale)
 
 /* -------------------------------------------------------------------------- */
 
-/* Caminhos relativos ao diretório de trabalho — `make run` roda da raiz do
- * repo. A E13 (T13.7) resolve isso relativo ao executável para o pacote de
- * distribuição; por ora, rodar de outro diretório não encontra a fonte. */
 #define JB_FONT_REGULAR_PATH "assets/fonts/DejaVuSans.ttf"
 #define JB_FONT_BOLD_PATH "assets/fonts/DejaVuSans-Bold.ttf"
 #define JB_FONT_LABEL_PT 15
 #define JB_FONT_SCORE_PT 26
 #define JB_FONT_TITLE_PT 24
+
+/* `rel_path` é sempre "assets/...". Tenta, em ordem:
+ *   1. relativo ao diretório de trabalho — `make run` / `./build/jarbris` a
+ *      partir da raiz do repo (o caso mais comum em dev);
+ *   2. exe_dir/../assets/... — rodando de dentro de build/ (`cd build &&
+ *      ./jarbris`) ou lançado por um caminho absoluto por fora do repo;
+ *   3. exe_dir/assets/... — layout do pacote final da E13 (T13.7), executável
+ *      e assets/ lado a lado.
+ * Sem isso, abrir o binário de qualquer lugar que não seja a raiz do repo
+ * deixa o HUD sem texto nenhum (só os retângulos, que não dependem de fonte). */
+static TTF_Font *open_font_robust(const char *rel_path, int pt) {
+    TTF_Font *f = TTF_OpenFont(rel_path, pt);
+    if (f)
+        return f;
+
+    char *base = SDL_GetBasePath();
+    if (base) {
+        char path[1024];
+        snprintf(path, sizeof(path), "%s../%s", base, rel_path);
+        f = TTF_OpenFont(path, pt);
+        if (!f) {
+            snprintf(path, sizeof(path), "%s%s", base, rel_path);
+            f = TTF_OpenFont(path, pt);
+        }
+        SDL_free(base);
+    }
+    return f;
+}
 
 struct Renderer {
     SDL_Window *win;
@@ -179,11 +204,12 @@ Renderer *render_init(bool vsync) {
     if (TTF_Init() != 0) {
         SDL_Log("TTF_Init: %s", TTF_GetError());
     } else {
-        r->font_label = TTF_OpenFont(JB_FONT_REGULAR_PATH, JB_FONT_LABEL_PT);
-        r->font_score = TTF_OpenFont(JB_FONT_BOLD_PATH, JB_FONT_SCORE_PT);
-        r->font_title = TTF_OpenFont(JB_FONT_BOLD_PATH, JB_FONT_TITLE_PT);
+        r->font_label = open_font_robust(JB_FONT_REGULAR_PATH, JB_FONT_LABEL_PT);
+        r->font_score = open_font_robust(JB_FONT_BOLD_PATH, JB_FONT_SCORE_PT);
+        r->font_title = open_font_robust(JB_FONT_BOLD_PATH, JB_FONT_TITLE_PT);
         if (!r->font_label || !r->font_score || !r->font_title)
-            SDL_Log("TTF_OpenFont: %s (rodando de %s?)", TTF_GetError(), JB_FONT_REGULAR_PATH);
+            SDL_Log("TTF_OpenFont: não achei %s nem %s perto do executável — HUD sem texto",
+                    JB_FONT_REGULAR_PATH, JB_FONT_BOLD_PATH);
     }
 
     r->show_debug = false;
@@ -477,6 +503,14 @@ static void draw_hud_panel(Renderer *r, const Game *g) {
     const SDL_Color value_c = {225, 228, 235, 255};
     const SDL_Color score_c = {255, 255, 255, 255};
     int y = 16;
+
+    if (!r->font_title) {
+        /* Fontes TTF não carregaram de jeito nenhum: avisa com a fonte 5x7
+         * embutida em vez de deixar o HUD mudo. Ver open_font_robust(). */
+        SDL_SetRenderDrawColor(r->sdl, 210, 90, 90, 255);
+        draw_text(r->sdl, "FONT?", x0, y, 2);
+        y += (GLYPH_ROWS + 1) * 2 + 6;
+    }
 
     y += ttf_draw(r, r->font_title, "JARBRIS", x0, y, title_c) + 4;
     y += ttf_draw(r, r->font_label, state_name(g->state), x0, y, label_c) + 18;

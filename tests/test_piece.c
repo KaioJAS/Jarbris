@@ -78,10 +78,10 @@ int main(void) {
         for (int t = 0; t < PIECE_COUNT; ++t) {
             ActivePiece p = {.type = (PieceType)t, .rot = ROT_0, .row = 8, .col = 3};
             for (int i = 0; i < 4; ++i)
-                srs_try_rotate(&b, &p, ROTATE_CW);
+                srs_try_rotate(&b, &p, ROTATE_CW, NULL);
             CHECK(p.rot == ROT_0, "T10 4x CW volta a ROT_0");
             for (int i = 0; i < 4; ++i)
-                srs_try_rotate(&b, &p, ROTATE_CCW);
+                srs_try_rotate(&b, &p, ROTATE_CCW, NULL);
             CHECK(p.rot == ROT_0, "T10 4x CCW volta a ROT_0");
         }
     }

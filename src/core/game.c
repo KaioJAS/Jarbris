@@ -22,6 +22,9 @@ void game_init(Game *g, uint64_t seed) {
 
     g->gravity_accum = 0.0;
     lock_reset(&g->lock);
+    g->last_kick_index = -1;
+    g->last_rot_from = ROT_0;
+    g->last_rot_to = ROT_0;
 
     g->tick = 0;
     g->elapsed = 0.0;
@@ -97,11 +100,15 @@ static void game_play_step(Game *g, const InputState *in) {
     if (in->move_right_pressed)
         try_shift(g, +1);
 
-    /* 2. Rotação básica (kicks na E06). */
-    if (in->rot_cw_pressed && srs_try_rotate(&g->board, &g->active, ROTATE_CW))
-        on_successful_move(g);
-    if (in->rot_ccw_pressed && srs_try_rotate(&g->board, &g->active, ROTATE_CCW))
-        on_successful_move(g);
+    /* 2. Rotação com wall kicks (docs/00 §6). Rotação que falha não consome
+     *    move reset; a que sucede conta como qualquer outro movimento. */
+    if (in->rot_cw_pressed || in->rot_ccw_pressed) {
+        RotationDir dir = in->rot_cw_pressed ? ROTATE_CW : ROTATE_CCW;
+        g->last_rot_from = g->active.rot;
+        g->last_rot_to = (Rotation)(((int)g->active.rot + (dir == ROTATE_CW ? 1 : 3)) % 4);
+        if (srs_try_rotate(&g->board, &g->active, dir, &g->last_kick_index))
+            on_successful_move(g);
+    }
 
     /* 3. Gravidade acumulada. `while` (não `if`): em nível alto o delay fica
      *    menor que o dt fixo e a peça desce várias linhas por tick. */

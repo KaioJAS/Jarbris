@@ -30,6 +30,11 @@ typedef struct {
     double gravity_accum; /* acumulador de gravidade, em segundos */
     LockState lock;
 
+    /* Debug de rotação (E06 T06.4/T06.5). */
+    int last_kick_index; /* 0..4 do último kick bem-sucedido; -1 = falhou/nenhum */
+    Rotation last_rot_from;
+    Rotation last_rot_to;
+
     uint64_t tick;  /* passos fixos executados desde o início */
     double elapsed; /* segundos simulados                     */
 

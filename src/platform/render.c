@@ -208,6 +208,20 @@ bool render_dump_bmp(Renderer *r, const char *path) {
     return ok;
 }
 
+static char rot_letter(Rotation r) {
+    switch (r) {
+    case ROT_0:
+        return '0';
+    case ROT_R:
+        return 'R';
+    case ROT_2:
+        return '2';
+    case ROT_L:
+        return 'L';
+    }
+    return '?';
+}
+
 static const char *state_name(GameState s) {
     switch (s) {
     case STATE_MENU:
@@ -236,7 +250,13 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
         r->fps_t0 = now;
     }
 
-    char buf[320];
+    char kick_buf[8];
+    if (g->last_kick_index < 0)
+        snprintf(kick_buf, sizeof(kick_buf), "FAIL");
+    else
+        snprintf(kick_buf, sizeof(kick_buf), "%d", g->last_kick_index);
+
+    char buf[384];
     snprintf(buf, sizeof(buf),
              "FPS   %.0f\n"
              "TICK  %llu\n"
@@ -246,13 +266,18 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
              "GACC  %.4f\n"
              "GRND  %d\n"
              "LOCKT %.2f\n"
-             "RESET %d",
+             "RESET %d\n"
+             "ROT   %c\n"
+             "LASTR %c-%c\n"
+             "KICK  %s",
              r->fps, (unsigned long long)g->tick, alpha, state_name(g->state), g->level,
-             g->gravity_accum, g->lock.grounded ? 1 : 0, g->lock.lock_timer, g->lock.lock_resets);
+             g->gravity_accum, g->lock.grounded ? 1 : 0, g->lock.lock_timer, g->lock.lock_resets,
+             rot_letter(g->has_active ? g->active.rot : ROT_0), rot_letter(g->last_rot_from),
+             rot_letter(g->last_rot_to), kick_buf);
 
     const int scale = 2;
     const int pad = 6;
-    SDL_Rect bg = {6, 6, 68 * scale, (GLYPH_ROWS + 1) * scale * 9 + pad};
+    SDL_Rect bg = {6, 6, 68 * scale, (GLYPH_ROWS + 1) * scale * 12 + pad};
     SDL_SetRenderDrawColor(r->sdl, 0, 0, 0, 180);
     SDL_RenderFillRect(r->sdl, &bg);
 

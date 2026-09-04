@@ -1,0 +1,3 @@
+- [Jarbris SDD docs](jarbris_sdd_docs.md) — where to read before planning any etapa (00/01 docs, HANDOFF.md, EXX spec)
+- [Jarbris E09 plan notes](jarbris_e09_plan_notes.md) — E09 plano-tecnico saved; InputState churn expected in E10, don't re-flag it
+- [Jarbris E10 plan notes](jarbris_e10_plan_notes.md) — E10 plano-tecnico saved; DAS/ARR runtime fields vs settings-menu/storage.c split into E10 vs E11

@@ -1,7 +1,10 @@
 #include "jarbris/render.h"
 
 #include <SDL2/SDL.h>
+#include <SDL2/SDL_ttf.h>
+#include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "jarbris/config.h"
 #include "jarbris/piece.h"
@@ -111,6 +114,15 @@ static void draw_text(SDL_Renderer *ren, const char *s, int x, int y, int scale)
 
 /* -------------------------------------------------------------------------- */
 
+/* Caminhos relativos ao diretório de trabalho — `make run` roda da raiz do
+ * repo. A E13 (T13.7) resolve isso relativo ao executável para o pacote de
+ * distribuição; por ora, rodar de outro diretório não encontra a fonte. */
+#define JB_FONT_REGULAR_PATH "assets/fonts/DejaVuSans.ttf"
+#define JB_FONT_BOLD_PATH "assets/fonts/DejaVuSans-Bold.ttf"
+#define JB_FONT_LABEL_PT 15
+#define JB_FONT_SCORE_PT 26
+#define JB_FONT_TITLE_PT 24
+
 struct Renderer {
     SDL_Window *win;
     SDL_Renderer *sdl;
@@ -121,6 +133,17 @@ struct Renderer {
     Uint64 perf_freq;
     int fps_count;
     double fps;
+
+    /* HUD (E08): fontes de verdade via SDL2_ttf. O overlay de debug continua
+     * na fonte 5x7 embutida — não depende de asset nenhum. */
+    TTF_Font *font_label; /* DejaVu Sans regular — level/lines/labels    */
+    TTF_Font *font_score; /* DejaVu Sans Bold    — score em destaque     */
+    TTF_Font *font_title; /* DejaVu Sans Bold    — título "JARBRIS"      */
+
+    /* Contagem animada do score (T08.5): "shown_score" persegue g->score
+     * com uma rampa de ~0.25s em vez de pular direto. */
+    double shown_score;
+    Uint64 score_anim_t0;
 };
 
 Renderer *render_init(bool vsync) {
@@ -153,11 +176,23 @@ Renderer *render_init(bool vsync) {
 
     SDL_SetRenderDrawBlendMode(r->sdl, SDL_BLENDMODE_BLEND);
 
+    if (TTF_Init() != 0) {
+        SDL_Log("TTF_Init: %s", TTF_GetError());
+    } else {
+        r->font_label = TTF_OpenFont(JB_FONT_REGULAR_PATH, JB_FONT_LABEL_PT);
+        r->font_score = TTF_OpenFont(JB_FONT_BOLD_PATH, JB_FONT_SCORE_PT);
+        r->font_title = TTF_OpenFont(JB_FONT_BOLD_PATH, JB_FONT_TITLE_PT);
+        if (!r->font_label || !r->font_score || !r->font_title)
+            SDL_Log("TTF_OpenFont: %s (rodando de %s?)", TTF_GetError(), JB_FONT_REGULAR_PATH);
+    }
+
     r->show_debug = false;
     r->perf_freq = SDL_GetPerformanceFrequency();
     r->fps_t0 = SDL_GetPerformanceCounter();
     r->fps_count = 0;
     r->fps = 0.0;
+    r->shown_score = 0.0;
+    r->score_anim_t0 = r->fps_t0;
     return r;
 }
 
@@ -368,13 +403,110 @@ static void draw_line_clear_anim(Renderer *r, const Game *g, double alpha) {
     }
 }
 
-/* Painel lateral. O HUD de verdade (score, next, hold) entra na E08. */
+/* Desenha `text` em `font` na cor `color`; retorna a altura em pixels (0 se a
+ * fonte não carregou — HUD nunca deve crashar por causa de asset ausente). */
+static int ttf_draw(Renderer *r, TTF_Font *font, const char *text, int x, int y, SDL_Color color) {
+    if (!font || !text || !*text)
+        return 0;
+    SDL_Surface *surf = TTF_RenderUTF8_Blended(font, text, color);
+    if (!surf)
+        return 0;
+    SDL_Texture *tex = SDL_CreateTextureFromSurface(r->sdl, surf);
+    int h = surf->h;
+    SDL_Rect dst = {x, y, surf->w, surf->h};
+    SDL_FreeSurface(surf);
+    if (tex) {
+        SDL_RenderCopy(r->sdl, tex, NULL, &dst);
+        SDL_DestroyTexture(tex);
+    }
+    return h;
+}
+
+/* "1234567" -> "1.234.567" (separador de milhar pt-BR). */
+static void format_thousands(long value, char *out, size_t out_size) {
+    char digits[32];
+    snprintf(digits, sizeof(digits), "%ld", value < 0 ? -value : value);
+    size_t n = strlen(digits);
+
+    size_t oi = 0;
+    if (value < 0 && oi + 1 < out_size)
+        out[oi++] = '-';
+    for (size_t i = 0; i < n && oi + 1 < out_size; ++i) {
+        out[oi++] = digits[i];
+        size_t remaining = n - i - 1;
+        if (remaining > 0 && remaining % 3 == 0 && oi + 1 < out_size)
+            out[oi++] = '.';
+    }
+    out[oi] = '\0';
+}
+
+/* Retângulo vazio com borda — placeholder de slot (next/hold) até a E09
+ * desenhar as peças de verdade dentro dele. */
+static void draw_slot(SDL_Renderer *ren, int x, int y, int w, int h) {
+    SDL_SetRenderDrawColor(ren, 45, 50, 65, 255);
+    SDL_Rect fill = {x, y, w, h};
+    SDL_RenderFillRect(ren, &fill);
+    SDL_SetRenderDrawColor(ren, 75, 82, 105, 255);
+    SDL_RenderDrawRect(ren, &fill);
+}
+
+/* T08.5: "shown_score" persegue g->score com decaimento exponencial de
+ * constante de tempo ~0.25s — sobe suave em vez de pular direto. */
+static void update_score_anim(Renderer *r, int real_score) {
+    Uint64 now = SDL_GetPerformanceCounter();
+    double dt = (double)(now - r->score_anim_t0) / (double)r->perf_freq;
+    r->score_anim_t0 = now;
+    if (dt > 0.25) /* pausa/hitch: não faz a rampa "correr" para compensar */
+        dt = 0.25;
+
+    double diff = (double)real_score - r->shown_score;
+    if (diff == 0.0)
+        return;
+    r->shown_score += diff * (dt / 0.25);
+    if (fabs(real_score - r->shown_score) < 0.5)
+        r->shown_score = real_score;
+}
+
+/* Painel lateral (T08.4): score animado, nível, linhas, slots de next/hold
+ * (o conteúdo deles é a E09) e um placeholder de recorde (persistência é a
+ * E11). */
 static void draw_hud_panel(Renderer *r, const Game *g) {
-    const int x0 = JB_COLS * JB_CELL_PX;
-    SDL_SetRenderDrawColor(r->sdl, 60, 70, 95, 255);
-    draw_text(r->sdl, "JARBRIS", x0 + 16, 16, 3);
-    SDL_SetRenderDrawColor(r->sdl, 110, 120, 140, 255);
-    draw_text(r->sdl, state_name(g->state), x0 + 16, 60, 2);
+    const int x0 = JB_COLS * JB_CELL_PX + 16;
+    const SDL_Color title_c = {150, 165, 200, 255};
+    const SDL_Color label_c = {130, 138, 158, 255};
+    const SDL_Color value_c = {225, 228, 235, 255};
+    const SDL_Color score_c = {255, 255, 255, 255};
+    int y = 16;
+
+    y += ttf_draw(r, r->font_title, "JARBRIS", x0, y, title_c) + 4;
+    y += ttf_draw(r, r->font_label, state_name(g->state), x0, y, label_c) + 18;
+
+    update_score_anim(r, g->score);
+    char score_buf[32];
+    format_thousands((long)llround(r->shown_score), score_buf, sizeof(score_buf));
+    y += ttf_draw(r, r->font_label, "SCORE", x0, y, label_c) + 2;
+    y += ttf_draw(r, r->font_score, score_buf, x0, y, score_c) + 16;
+
+    char line_buf[48];
+    snprintf(line_buf, sizeof(line_buf), "LEVEL  %d", g->level);
+    y += ttf_draw(r, r->font_label, line_buf, x0, y, value_c) + 6;
+    snprintf(line_buf, sizeof(line_buf), "LINES  %d", g->lines_total);
+    y += ttf_draw(r, r->font_label, line_buf, x0, y, value_c) + 22;
+
+    y += ttf_draw(r, r->font_label, "NEXT", x0, y, label_c) + 6;
+    const int slot = JB_CELL_PX - 4;
+    for (int i = 0; i < JB_NEXT_QUEUE_SIZE; ++i) {
+        draw_slot(r->sdl, x0, y, slot, slot);
+        y += slot + 6;
+    }
+    y += 12;
+
+    y += ttf_draw(r, r->font_label, "HOLD", x0, y, label_c) + 6;
+    draw_slot(r->sdl, x0, y, slot, slot);
+    y += slot + 22;
+
+    y += ttf_draw(r, r->font_label, "BEST", x0, y, label_c) + 2;
+    ttf_draw(r, r->font_label, "—", x0, y, label_c);
 }
 
 void render_frame(Renderer *r, const Game *g, double alpha) {
@@ -397,6 +529,13 @@ void render_frame(Renderer *r, const Game *g, double alpha) {
 void render_shutdown(Renderer *r) {
     if (!r)
         return;
+    if (r->font_label)
+        TTF_CloseFont(r->font_label);
+    if (r->font_score)
+        TTF_CloseFont(r->font_score);
+    if (r->font_title)
+        TTF_CloseFont(r->font_title);
+    TTF_Quit();
     if (r->sdl)
         SDL_DestroyRenderer(r->sdl);
     if (r->win)

@@ -25,6 +25,7 @@ void game_init(Game *g, uint64_t seed) {
     g->clear.count = 0;
     g->clear.timer = 0.0;
     g->clear.duration = JB_CLEAR_ANIM_SEC;
+    g->soft_drop_cells = 0;
     g->last_kick_index = -1;
     g->last_rot_from = ROT_0;
     g->last_rot_to = ROT_0;
@@ -44,6 +45,7 @@ bool game_spawn_piece(Game *g) {
 
     g->gravity_accum = 0.0;
     lock_reset(&g->lock);
+    g->soft_drop_cells = 0;
 
     if (board_collides(&g->board, &g->active)) {
         g->has_active = false;
@@ -130,6 +132,8 @@ static void game_play_step(Game *g, const InputState *in) {
         }
         g->active.row += 1;
         g->gravity_accum -= delay;
+        if (in->soft_drop_held) /* pontos de soft drop somam só no lock (T08.2) */
+            g->soft_drop_cells += 1;
     }
 
     /* 4. Apoio e lock delay. */
@@ -145,6 +149,9 @@ static void game_play_step(Game *g, const InputState *in) {
         if (g->lock.lock_timer >= JB_LOCK_DELAY_SEC) {
             board_lock_piece(&g->board, &g->active);
             g->has_active = false; /* próxima peça (ou o clear) resolve no tick seguinte */
+
+            g->score += scoring_drop(g->soft_drop_cells, false);
+            g->soft_drop_cells = 0;
 
             int rows[4];
             int count = board_find_full_lines(&g->board, rows);
@@ -166,7 +173,14 @@ static void game_play_step(Game *g, const InputState *in) {
 static void game_line_clear_step(Game *g) {
     g->clear.timer += JB_FIXED_DT;
     if (g->clear.timer >= g->clear.duration) {
+        /* T08.1/A08.3: pontua com o nível ANTERIOR ao clear — por isso o
+         * score é calculado antes de tocar em g->level, sempre. */
+        g->score += scoring_line_clear((ClearType)g->clear.count, g->level);
+
         board_clear_lines(&g->board, g->clear.rows, g->clear.count);
+        g->lines_total += g->clear.count;
+        g->level = scoring_level_for_lines(g->lines_total);
+
         g->clear.count = 0;
         g->state = STATE_PLAYING;
         game_spawn_piece(g);

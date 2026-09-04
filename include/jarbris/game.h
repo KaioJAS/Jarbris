@@ -39,6 +39,7 @@ typedef struct {
     double gravity_accum; /* acumulador de gravidade, em segundos */
     LockState lock;
     LineClearAnim clear;
+    int soft_drop_cells; /* minos descidos com soft drop nesta peça (E08 T08.2) */
 
     /* Debug de rotação (E06 T06.4/T06.5). */
     int last_kick_index; /* 0..4 do último kick bem-sucedido; -1 = falhou/nenhum */

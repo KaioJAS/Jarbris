@@ -14,8 +14,8 @@ endif()
 # Ubuntu 24.04 (libsdl2-dev) traz o config CMake e o alvo SDL2::SDL2.
 # Se num ambiente antigo o alvo não aparecer: find_package(SDL2 REQUIRED CONFIG)
 find_package(SDL2 REQUIRED)
-# SDL2_ttf entra na E08 (HUD) e SDL2_mixer na E12 (áudio). Quando for a hora:
-#   find_package(SDL2_ttf REQUIRED)   -> target_link_libraries(jarbris ... SDL2_ttf::SDL2_ttf)
+find_package(SDL2_ttf REQUIRED) # HUD (E08)
+# SDL2_mixer entra na E12 (áudio):
 #   find_package(SDL2_mixer REQUIRED) -> target_link_libraries(jarbris ... SDL2_mixer::SDL2_mixer)
 
 # Lógica pura, sem SDL — usada pelo jogo e pelos testes.
@@ -37,7 +37,7 @@ add_executable(jarbris
   src/platform/anim.c
   src/platform/storage.c
 )
-target_link_libraries(jarbris PRIVATE jarbris_core SDL2::SDL2)
+target_link_libraries(jarbris PRIVATE jarbris_core SDL2::SDL2 SDL2_ttf::SDL2_ttf)
 
 enable_testing()
 add_subdirectory(tests)

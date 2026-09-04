@@ -8,6 +8,7 @@
  *   --novsync           desliga SDL_RENDERER_PRESENTVSYNC (teste de framerate)
  *   --debug-ticks SEG   roda SEG segundos, imprime "ticks=N" e sai (headless-ok)
  *   --dump-frame ARQ    desenha 1 frame (campo + padrão de demo), salva ARQ.bmp e sai
+ *   --classic           tabela de pontuação clássica (Game Boy/NES): 40/100/300/1200 x (nível+1)
  *
  * Debug (com o overlay F3 ligado): teclas 1..7 pintam uma célula visível
  * aleatória com a peça correspondente (E03 T03.5).
@@ -25,15 +26,17 @@
 #include "jarbris/game.h"
 #include "jarbris/input.h"
 #include "jarbris/render.h"
+#include "jarbris/scoring.h"
 
 int main(int argc, char **argv) {
     bool vsync = true;
     double debug_ticks_secs = -1.0;
     const char *dump_frame_path = NULL;
+    bool classic = false;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--version") == 0) {
-            puts("jarbris 0.0.0 (E03 board + render)");
+            puts("jarbris 0.0.0 (E08 score + niveis)");
             return 0;
         } else if (strcmp(argv[i], "--novsync") == 0) {
             vsync = false;
@@ -41,11 +44,14 @@ int main(int argc, char **argv) {
             debug_ticks_secs = atof(argv[++i]);
         } else if (strcmp(argv[i], "--dump-frame") == 0 && i + 1 < argc) {
             dump_frame_path = argv[++i];
+        } else if (strcmp(argv[i], "--classic") == 0) {
+            classic = true;
         } else {
             fprintf(stderr, "jarbris: argumento desconhecido '%s'\n", argv[i]);
             return 2;
         }
     }
+    scoring_set_classic(classic);
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         SDL_Log("SDL_Init: %s", SDL_GetError());

@@ -34,6 +34,22 @@ typedef struct {
     bool used;
 } Hold;
 
+/* DAS/ARR (E10 T10.2-T10.4). `das_frames`/`arr_frames` são campos em tempo de
+ * execução (não #define) — recebem JB_DAS_FRAMES/JB_ARR_FRAMES por padrão em
+ * game_init/game_start, mas existir como campo (não macro) é o que permite
+ * tests/test_input.c testar ARR=0 (T10.7/A10.7) sem precisar de settings.ini
+ * nem de menu (que são E11 — ver especificacoes-jarbris/E10-plano-tecnico.md,
+ * "Decisão de escopo"). `direction` é a direção "vencedora" atual (-1/0/+1)
+ * segundo a regra de last-key-wins (T10.4). */
+typedef struct {
+    int direction;
+    int das_counter;
+    int arr_counter;
+    bool das_charged;
+    int das_frames;
+    int arr_frames;
+} ShiftState;
+
 typedef struct {
     GameState state;
     Board board;
@@ -42,6 +58,7 @@ typedef struct {
     ActivePiece active;
     bool has_active;
     Hold hold;
+    ShiftState shift;
     uint64_t seed; /* semente da bag; reusada ao reiniciar */
 
     double gravity_accum; /* acumulador de gravidade, em segundos */

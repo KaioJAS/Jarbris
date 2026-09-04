@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--version") == 0) {
-            puts("jarbris 0.0.0 (E08 score + niveis)");
+            puts("jarbris 0.0.0 (E10 DAS/ARR + rotacao 180)");
             return 0;
         } else if (strcmp(argv[i], "--novsync") == 0) {
             vsync = false;

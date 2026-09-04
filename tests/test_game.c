@@ -48,7 +48,7 @@ int main(void) {
 
     /* PLAYING --Esc--> MENU */
     in = none();
-    in.back_pressed = true;
+    in.pressed[ACT_PAUSE] = true;
     game_update(&g, &in, 1.0 / 60.0);
     CHECK(g.state == STATE_MENU, "Esc no PLAYING volta para MENU");
 
@@ -88,7 +88,8 @@ int main(void) {
 
         /* A07.7: input de movimento não tem efeito nenhum durante a animação. */
         InputState mv = none();
-        mv.move_left_pressed = true;
+        mv.held[ACT_LEFT] = true;
+        mv.pressed[ACT_LEFT] = true;
         ActivePiece before = g.active;
         game_update(&g, &mv, 1.0 / 60.0);
         CHECK(g.active.col == before.col, "A07.7 movimento ignorado durante STATE_LINE_CLEAR");
@@ -154,7 +155,8 @@ int main(void) {
         ActivePiece expected = board_ghost_position(&g.board, &g.active);
 
         InputState hd = none();
-        hd.hard_drop_pressed = true;
+        hd.held[ACT_HARD_DROP] = true;
+        hd.pressed[ACT_HARD_DROP] = true;
         game_update(&g, &hd, 1.0 / 60.0);
 
         int rr[4], cc[4];
@@ -180,7 +182,8 @@ int main(void) {
         int dist = ghost.row - g.active.row;
 
         InputState hd = none();
-        hd.hard_drop_pressed = true;
+        hd.held[ACT_HARD_DROP] = true;
+        hd.pressed[ACT_HARD_DROP] = true;
         game_update(&g, &hd, 1.0 / 60.0);
         CHECK(g.score == dist * JB_SCORE_HARD_DROP,
               "A09.5 hard drop soma JB_SCORE_HARD_DROP x distância");
@@ -197,7 +200,8 @@ int main(void) {
         PieceType expected_b = peek[0];
 
         InputState hold_in = none();
-        hold_in.hold_pressed = true;
+        hold_in.held[ACT_HOLD] = true;
+        hold_in.pressed[ACT_HOLD] = true;
         game_update(&g, &hold_in, 1.0 / 60.0);
 
         CHECK(g.hold.piece == a, "T6 hold vazio guarda a peça que estava ativa");
@@ -215,7 +219,8 @@ int main(void) {
         PieceType b = g.active.type;
 
         InputState hold_in = none();
-        hold_in.hold_pressed = true;
+        hold_in.held[ACT_HOLD] = true;
+        hold_in.pressed[ACT_HOLD] = true;
         game_update(&g, &hold_in, 1.0 / 60.0);
 
         CHECK(g.hold.piece == b, "T7 a peça que estava ativa vai para o hold");
@@ -229,13 +234,15 @@ int main(void) {
         g.state = STATE_PLAYING;
         game_spawn_piece(&g);
         InputState hold_in = none();
-        hold_in.hold_pressed = true;
+        hold_in.held[ACT_HOLD] = true;
+        hold_in.pressed[ACT_HOLD] = true;
         game_update(&g, &hold_in, 1.0 / 60.0);
         PieceType active_after = g.active.type;
         PieceType held_after = g.hold.piece;
 
         InputState hold_in2 = none();
-        hold_in2.hold_pressed = true;
+        hold_in2.held[ACT_HOLD] = true;
+        hold_in2.pressed[ACT_HOLD] = true;
         game_update(&g, &hold_in2, 1.0 / 60.0); /* pede hold de novo, sem ter travado nada */
         CHECK(g.active.type == active_after, "A09.8 segundo hold não muda a ativa");
         CHECK(g.hold.piece == held_after, "A09.8 segundo hold não muda o hold");
@@ -251,12 +258,14 @@ int main(void) {
         g.has_active = true;
 
         InputState hold_in = none();
-        hold_in.hold_pressed = true;
+        hold_in.held[ACT_HOLD] = true;
+        hold_in.pressed[ACT_HOLD] = true;
         game_update(&g, &hold_in, 1.0 / 60.0);
         CHECK(g.hold.used, "T9 pré-condição: hold usado");
 
         InputState hd = none();
-        hd.hard_drop_pressed = true;
+        hd.held[ACT_HARD_DROP] = true;
+        hd.pressed[ACT_HARD_DROP] = true;
         game_update(&g, &hd, 1.0 / 60.0);
         CHECK(!g.hold.used, "A09.9 hold libera assim que a peça trava");
     }
@@ -273,7 +282,8 @@ int main(void) {
         g.active.col = 6;
 
         InputState hold_in = none();
-        hold_in.hold_pressed = true;
+        hold_in.held[ACT_HOLD] = true;
+        hold_in.pressed[ACT_HOLD] = true;
         game_update(&g, &hold_in, 1.0 / 60.0);
 
         CHECK(g.active.type == PIECE_J, "T10 puxa a peça certa do hold");
@@ -296,7 +306,8 @@ int main(void) {
             PieceType expected = queue[i];
             board_clear(&g.board); /* garante hard drop sem colisão latente */
             InputState hd = none();
-            hd.hard_drop_pressed = true;
+            hd.held[ACT_HARD_DROP] = true;
+            hd.pressed[ACT_HARD_DROP] = true;
             game_update(&g, &hd, 1.0 / 60.0); /* trava */
             InputState idle = none();
             game_update(&g, &idle, 1.0 / 60.0); /* spawna a próxima no tick seguinte */
@@ -307,10 +318,31 @@ int main(void) {
         bag_peek(&g.bag, queue_now, JB_NEXT_QUEUE_SIZE);
         PieceType expected_after_hold = queue_now[0];
         InputState hold_in = none();
-        hold_in.hold_pressed = true;
+        hold_in.held[ACT_HOLD] = true;
+        hold_in.pressed[ACT_HOLD] = true;
         game_update(&g, &hold_in, 1.0 / 60.0);
         CHECK(g.active.type == expected_after_hold,
               "T11 hold consome exatamente a peça que a queue anunciava");
+    }
+
+    /* --- E10 T10.5: rotação 180° --- */
+
+    /* Campo aberto: chega em rot+2, sem kick nenhum (teste 0 de cada tabela é
+     * sempre (0,0)/sem translação). */
+    {
+        game_init(&g, 201);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        g.active = (ActivePiece){.type = PIECE_T, .rot = ROT_0, .row = 10, .col = 4};
+        g.has_active = true;
+
+        InputState rot180 = none();
+        rot180.pressed[ACT_ROT_180] = true;
+        game_update(&g, &rot180, 1.0 / 60.0);
+
+        CHECK(g.active.rot == ROT_2, "A10.x rotação 180° em campo aberto chega em rot+2");
+        CHECK(g.active.row == 10 && g.active.col == 4,
+              "rotação 180° em campo aberto não translada (kick 0,0 nas duas rotações)");
     }
 
     if (fails == 0)

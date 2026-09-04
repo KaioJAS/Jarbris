@@ -3,32 +3,47 @@
 
 #include <stdbool.h>
 
-/* Camada de input abstrata. E02 traz só o mínimo para o game loop e a máquina de
- * estados esqueleto. A E10 substitui isto pela camada completa (enum Action,
- * held/pressed/released, DAS/ARR, remapeamento).
+/* Camada de input abstrata (E10 T10.1). game.c consome só Action/InputState —
+ * nunca SDL_Scancode (A10.9). A tradução de eventos SDL vive em
+ * src/platform/input.c.
  *
- * SEM SDL — para src/core/game.c poder incluir. A tradução de eventos SDL vive
- * em src/platform/input.c. */
+ * held/pressed/released cobrem só as ações "de jogo" do mapa padrão (T10.6).
+ * `quit`, `confirm_pressed`, `toggle_debug_pressed` e `debug_fill` ficam
+ * FORA do modelo Action de propósito — são infraestrutura de menu/debug de
+ * etapas anteriores (E02/E03) sem equivalente na tabela de remapeamento da
+ * E10 (não há ACT_CONFIRM nem ACT_DEBUG na Guideline nem na spec). O menu de
+ * verdade que consumiria confirm_pressed de outro jeito só chega na E11. Ver
+ * especificacoes-jarbris/E10-plano-tecnico.md, seção "Decisão de escopo". */
+typedef enum {
+    ACT_LEFT,
+    ACT_RIGHT,
+    ACT_SOFT_DROP,
+    ACT_HARD_DROP,
+    ACT_ROT_CW,
+    ACT_ROT_CCW,
+    ACT_ROT_180,
+    ACT_HOLD,
+    ACT_PAUSE,
+    ACT_RESTART,
+    ACT_COUNT
+} Action;
 
 typedef struct InputState {
-    bool quit;                 /* janela fechada / SIGTERM / SIGINT */
-    bool confirm_pressed;      /* Enter — borda de subida neste poll */
-    bool back_pressed;         /* ESC — borda de subida neste poll   */
-    bool toggle_debug_pressed; /* F3 — borda de subida neste poll    */
-    bool rot_cw_pressed;       /* X / ↑ — borda de subida            */
-    bool rot_ccw_pressed;      /* Z / Ctrl — borda de subida         */
-    bool move_left_pressed;    /* ← — borda (1 passo/tecla; DAS na E10) */
-    bool move_right_pressed;   /* → — borda                          */
-    bool soft_drop_held;       /* ↓ — estado contínuo                 */
-    bool hard_drop_pressed;    /* Espaço — borda de subida           */
-    bool hold_pressed;         /* C / Shift — borda de subida        */
-    int debug_fill;            /* teclas 1..7 => 0..6; -1 se nenhuma (E03 T03.5) */
+    bool held[ACT_COUNT];     /* pressionada agora                          */
+    bool pressed[ACT_COUNT];  /* borda de subida neste tick                 */
+    bool released[ACT_COUNT]; /* borda de descida neste tick                */
+
+    bool quit;                 /* janela fechada / SIGTERM / SIGINT               */
+    bool confirm_pressed;      /* Enter — MENU -> PLAYING (menu de verdade é E11) */
+    bool toggle_debug_pressed; /* F3 — overlay de debug                           */
+    int debug_fill;            /* teclas 1..7 => 0..6; -1 se nenhuma               */
 } InputState;
 
 void input_init(InputState *in);
 
-/* Consome a fila de eventos SDL e atualiza *in. As bordas (*_pressed) valem só
- * para o poll atual: são zeradas no início de cada chamada. */
+/* Consome a fila de eventos SDL e atualiza *in. held/pressed/released (e os
+ * *_pressed avulsos) valem só para o poll atual: são recomputados do zero em
+ * cada chamada, por diff contra o estado físico do teclado no poll anterior. */
 void input_poll(InputState *in);
 
 #endif /* JARBRIS_INPUT_H */

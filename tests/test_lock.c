@@ -67,7 +67,8 @@ int main(void) {
         CHECK(g.has_active, "T7 ainda ativa no tick 29");
 
         InputState mv = idle();
-        mv.move_left_pressed = true;
+        mv.held[ACT_LEFT] = true;
+        mv.pressed[ACT_LEFT] = true;
         game_update(&g, &mv, DT); /* reset: timer=0, +1 incremento neste tick */
         CHECK(g.lock.lock_resets == 1, "T7 move contou como reset");
         CHECK(g.lock.lock_timer < 0.05, "T7 move zerou o timer");
@@ -89,10 +90,13 @@ int main(void) {
         int locked_at = -1;
         for (int t = 1; t <= 400; ++t) {
             InputState mv = idle();
-            if (t % 2)
-                mv.move_left_pressed = true;
-            else
-                mv.move_right_pressed = true;
+            if (t % 2) {
+                mv.held[ACT_LEFT] = true;
+                mv.pressed[ACT_LEFT] = true;
+            } else {
+                mv.held[ACT_RIGHT] = true;
+                mv.pressed[ACT_RIGHT] = true;
+            }
             game_update(&g, &mv, DT);
             if (!g.has_active) {
                 locked_at = t;
@@ -135,7 +139,7 @@ int main(void) {
         g.lock = (LockState){0};
 
         InputState sd = idle();
-        sd.soft_drop_held = true;
+        sd.held[ACT_SOFT_DROP] = true;
         int r0 = g.active.row, ticks = 0;
         while (g.active.row == r0 && ticks < 60) {
             game_update(&g, &sd, DT);

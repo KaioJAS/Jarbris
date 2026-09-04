@@ -2,22 +2,38 @@
 
 #include <SDL2/SDL.h>
 
+/* Mapa padrão (T10.6), até 3 scancodes por ação; slots não usados =
+ * SDL_SCANCODE_UNKNOWN (valor 0 — nunca aparece "pressionado de verdade" em
+ * SDL_GetKeyboardState, seguro como terminador). Tabela em vez de switch:
+ * quando a E11 ligar remapeamento de verdade, troca-se esta tabela por uma
+ * carregada de settings.ini sem mexer no resto de input_poll — ver
+ * especificacoes-jarbris/E10-plano-tecnico.md. */
+static const SDL_Scancode kKeymap[ACT_COUNT][3] = {
+    [ACT_LEFT] = {SDL_SCANCODE_LEFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
+    [ACT_RIGHT] = {SDL_SCANCODE_RIGHT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
+    [ACT_SOFT_DROP] = {SDL_SCANCODE_DOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
+    [ACT_HARD_DROP] = {SDL_SCANCODE_SPACE, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
+    [ACT_ROT_CW] = {SDL_SCANCODE_UP, SDL_SCANCODE_X, SDL_SCANCODE_UNKNOWN},
+    [ACT_ROT_CCW] = {SDL_SCANCODE_Z, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL},
+    [ACT_ROT_180] = {SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
+    [ACT_HOLD] = {SDL_SCANCODE_C, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT},
+    [ACT_PAUSE] = {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_P, SDL_SCANCODE_UNKNOWN},
+    [ACT_RESTART] = {SDL_SCANCODE_R, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
+};
+
+static bool prev_held[ACT_COUNT]; /* estado físico do poll anterior, pra borda */
+
 void input_init(InputState *in) {
     *in = (InputState){0};
     in->debug_fill = -1;
+    for (int a = 0; a < ACT_COUNT; ++a)
+        prev_held[a] = false;
 }
 
 void input_poll(InputState *in) {
-    /* Bordas valem só para este poll. `quit` é permanente uma vez setado. */
+    /* Bordas avulsas valem só para este poll. `quit` é permanente uma vez setado. */
     in->confirm_pressed = false;
-    in->back_pressed = false;
     in->toggle_debug_pressed = false;
-    in->rot_cw_pressed = false;
-    in->rot_ccw_pressed = false;
-    in->move_left_pressed = false;
-    in->move_right_pressed = false;
-    in->hard_drop_pressed = false;
-    in->hold_pressed = false;
     in->debug_fill = -1;
 
     SDL_Event e;
@@ -34,34 +50,8 @@ void input_poll(InputState *in) {
             case SDLK_KP_ENTER:
                 in->confirm_pressed = true;
                 break;
-            case SDLK_ESCAPE:
-                in->back_pressed = true;
-                break;
             case SDLK_F3:
                 in->toggle_debug_pressed = true;
-                break;
-            case SDLK_x:
-            case SDLK_UP:
-                in->rot_cw_pressed = true;
-                break;
-            case SDLK_z:
-            case SDLK_LCTRL:
-            case SDLK_RCTRL:
-                in->rot_ccw_pressed = true;
-                break;
-            case SDLK_LEFT:
-                in->move_left_pressed = true;
-                break;
-            case SDLK_RIGHT:
-                in->move_right_pressed = true;
-                break;
-            case SDLK_SPACE:
-                in->hard_drop_pressed = true;
-                break;
-            case SDLK_c:
-            case SDLK_LSHIFT:
-            case SDLK_RSHIFT:
-                in->hold_pressed = true;
                 break;
             case SDLK_1:
             case SDLK_2:
@@ -81,7 +71,25 @@ void input_poll(InputState *in) {
         }
     }
 
-    /* Estado contínuo: soft drop enquanto ↓ estiver pressionada. */
+    /* Action held/pressed/released: lidos como estado FÍSICO contínuo
+     * (SDL_GetKeyboardState), não por evento KEYDOWN/KEYUP — T10.4 precisa
+     * saber com confiança "as duas direções seguradas ao mesmo tempo", e
+     * várias ações têm 2-3 scancodes (ex.: Z e LCTRL e RCTRL para
+     * ACT_ROT_CCW); eventos individuais por tecla complicariam o "OR" entre
+     * teclas do mesmo mapa (teria que rastrear held por SCANCODE, não por
+     * Action, e agregar). Consultar o teclado a cada poll, comparando com
+     * prev_held, é mais simples e cobre exatamente o contrato de T10.1. */
     const Uint8 *ks = SDL_GetKeyboardState(NULL);
-    in->soft_drop_held = ks[SDL_SCANCODE_DOWN] != 0;
+    for (int a = 0; a < ACT_COUNT; ++a) {
+        bool now = false;
+        for (int k = 0; k < 3; ++k) {
+            SDL_Scancode sc = kKeymap[a][k];
+            if (sc != SDL_SCANCODE_UNKNOWN && ks[sc])
+                now = true;
+        }
+        in->held[a] = now;
+        in->pressed[a] = now && !prev_held[a];
+        in->released[a] = !now && prev_held[a];
+        prev_held[a] = now;
+    }
 }

@@ -9,8 +9,22 @@ development como primeiro projeto de game dev.
 
 ## Estado
 
-Em construção. Etapas concluídas: **E00** (ambiente) e **E01** (scaffold).
-Mapa completo das etapas em [`especificacoes-jarbris/README.md`](especificacoes-jarbris/README.md).
+Em construção. Etapas concluídas: **E00–E10** (ambiente até input com
+DAS/ARR). Mapa completo das etapas em
+[`especificacoes-jarbris/README.md`](especificacoes-jarbris/README.md).
+
+## Controles
+
+| Ação | Tecla |
+|---|---|
+| Mover | ← → (com DAS/ARR) |
+| Soft drop | ↓ |
+| Hard drop | Espaço |
+| Rotação horária | ↑ ou X |
+| Rotação anti-horária | Z ou Ctrl |
+| **Rotação 180°** | **A** — extensão do Jarbris, fora da Guideline oficial (ver [`especificacoes-jarbris/00-contexto-investigativo.md`](especificacoes-jarbris/00-contexto-investigativo.md) §12 e [`especificacoes-jarbris/E10-input-das-arr.md`](especificacoes-jarbris/E10-input-das-arr.md) T10.5) |
+| Hold | C ou Shift |
+| Pausa (volta ao menu) | Esc |
 
 ## Build (nativo)
 

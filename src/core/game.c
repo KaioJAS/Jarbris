@@ -21,6 +21,9 @@ void game_init(Game *g, uint64_t seed) {
     g->has_active = false;
     g->hold.piece = PIECE_NONE;
     g->hold.used = false;
+    g->shift = (ShiftState){0};
+    g->shift.das_frames = JB_DAS_FRAMES;
+    g->shift.arr_frames = JB_ARR_FRAMES;
 
     g->gravity_accum = 0.0;
     lock_reset(&g->lock);
@@ -71,6 +74,9 @@ static void game_start(Game *g) {
     g->has_active = false;
     g->hold.piece = PIECE_NONE;
     g->hold.used = false;
+    g->shift = (ShiftState){0};
+    g->shift.das_frames = JB_DAS_FRAMES;
+    g->shift.arr_frames = JB_ARR_FRAMES;
     g->state = STATE_PLAYING;
     game_spawn_piece(g);
 }
@@ -97,6 +103,115 @@ static bool try_shift(Game *g, int dcol) {
         return false;
     g->active = cand;
     on_successful_move(g);
+    return true;
+}
+
+/* Decide qual direção deve estar "no comando" neste tick, dado o estado
+ * anterior (`s->direction`) e as bordas/estado deste poll. Unifica T10.3
+ * (inverter direção) e T10.4 (last-key-wins): uma tecla nova pressionada
+ * SEMPRE vence, não importa se a outra direção continua segurada ou acabou
+ * de ser solta no mesmo tick — os dois casos do enunciado da spec (inverter
+ * = soltar+apertar a oposta; ambas pressionadas = apertar a oposta sem
+ * soltar a primeira) caem no mesmo `if (r_pressed) / if (l_pressed)`
+ * abaixo, o que é deliberado: do ponto de vista do jogador as duas situações
+ * significam a mesma coisa ("quero ir pra direção que acabei de apertar"). */
+static int resolve_shift_direction(const ShiftState *s, const InputState *in) {
+    bool l_held = in->held[ACT_LEFT], r_held = in->held[ACT_RIGHT];
+    bool l_pressed = in->pressed[ACT_LEFT], r_pressed = in->pressed[ACT_RIGHT];
+
+    /* Toque novo neste tick vence imediatamente. Caso as duas nasçam no
+     * MESMO tick (não acontece com um teclado físico via input_poll, mas um
+     * teste sintético pode construir isso) — desempate arbitrário e
+     * documentado: direita vence. Nenhum dos 9 testes cobre esse desempate. */
+    if (r_pressed)
+        return +1;
+    if (l_pressed)
+        return -1;
+
+    /* Sem toque novo: se a direção ativa acabou de soltar E a outra ainda
+     * está segurada, a outra assume o controle (2ª metade de T10.4 — "soltar
+     * a mais recente devolve o controle à que continua pressionada"). */
+    if (s->direction == -1 && in->released[ACT_LEFT] && r_held)
+        return +1;
+    if (s->direction == +1 && in->released[ACT_RIGHT] && l_held)
+        return -1;
+
+    /* Direção ativa não está mais segurada e a outra também não está: para. */
+    if (s->direction == -1 && !l_held)
+        return 0;
+    if (s->direction == +1 && !r_held)
+        return 0;
+
+    return s->direction; /* nada mudou neste tick — continua igual */
+}
+
+/* Move a peça lateralmente com DAS/ARR. Chamada uma vez por tick de
+ * STATE_PLAYING, no lugar do antigo bloco de 1-passo-por-tecla. */
+static void shift_update(Game *g, const InputState *in) {
+    ShiftState *s = &g->shift;
+    int desired = resolve_shift_direction(s, in);
+    bool captured = desired != 0 && desired != s->direction;
+
+    if (desired == 0) {
+        *s = (ShiftState){.das_frames = s->das_frames, .arr_frames = s->arr_frames};
+        return;
+    }
+
+    if (captured) {
+        /* T10.2 passo 1 / T10.3 / T10.4: toque (ou hand-off) move 1 célula
+         * na hora e recarrega o DAS do zero — NÃO herda a carga anterior. */
+        s->direction = desired;
+        try_shift(g, s->direction);
+        s->das_counter = 1; /* este próprio tick já conta como 1 frame segurando */
+        s->das_charged = false;
+        s->arr_counter = 0;
+        return;
+    }
+
+    /* Sem mudança de direção neste tick: progride DAS/ARR. */
+    if (!s->das_charged) {
+        s->das_counter++;
+        if (s->das_counter >= s->das_frames) {
+            s->das_charged = true;
+            s->arr_counter = 0;
+            if (s->arr_frames == 0) /* T10.7/A10.7: ARR=0 desliza até colidir NESTE tick */
+                for (int i = 0; i < JB_COLS && try_shift(g, s->direction); ++i) {
+                }
+        }
+        return;
+    }
+
+    if (s->arr_frames == 0) { /* já carregado em tick anterior; ARR=0 é sempre instantâneo */
+        for (int i = 0; i < JB_COLS && try_shift(g, s->direction); ++i) {
+        }
+        return;
+    }
+
+    s->arr_counter++;
+    if (s->arr_counter >= s->arr_frames) {
+        try_shift(g, s->direction);
+        s->arr_counter = 0;
+    }
+}
+
+/* Rotação 180° (E10 T10.5) — extensão fora da Guideline, sem tabela de kick
+ * própria. Implementada como duas rotações HORÁRIAS em sequência
+ * (rot -> rot+1 -> rot+2): escolha arbitrária (CCW+CCW chegaria no mesmo
+ * `rot` final por um caminho de kicks diferente) mas determinística.
+ *
+ * Atômica por decisão de design: se a 1ª rotação suceder mas a 2ª falhar,
+ * desfaz a 1ª — a peça fica exatamente onde estava, mesmo precedente
+ * tudo-ou-nada de hold/hard drop (E09). */
+static bool try_rotate_180(Game *g) {
+    ActivePiece backup = g->active;
+    int kick1, kick2;
+    if (!srs_try_rotate(&g->board, &g->active, ROTATE_CW, &kick1))
+        return false;
+    if (!srs_try_rotate(&g->board, &g->active, ROTATE_CW, &kick2)) {
+        g->active = backup;
+        return false;
+    }
+    g->last_kick_index = kick2; /* a rotação que efetivamente definiu a posição final */
     return true;
 }
 
@@ -151,7 +266,7 @@ static void handle_hold(Game *g) {
 }
 
 static void game_play_step(Game *g, const InputState *in) {
-    if (in->back_pressed) {
+    if (in->pressed[ACT_PAUSE]) { /* era back_pressed; pausa de verdade é E11 */
         g->state = STATE_MENU;
         g->has_active = false;
         return;
@@ -162,14 +277,14 @@ static void game_play_step(Game *g, const InputState *in) {
     }
 
     /* 0a. Hold — antes de mover/girar/cair; troca a peça inteira. */
-    if (in->hold_pressed) {
+    if (in->pressed[ACT_HOLD]) {
         handle_hold(g);
         return;
     }
 
     /* 0b. Hard drop — teleporta pra posição do ghost e trava JÁ, sem passar
      *     pelo timer de lock delay normal (T09.2: não reusar esse caminho). */
-    if (in->hard_drop_pressed) {
+    if (in->pressed[ACT_HARD_DROP]) {
         ActivePiece ghost = board_ghost_position(&g->board, &g->active);
         int cells = ghost.row - g->active.row;
         g->active = ghost;
@@ -177,16 +292,19 @@ static void game_play_step(Game *g, const InputState *in) {
         return;
     }
 
-    /* 1. Movimento lateral — um passo por tecla (DAS/ARR só na E10). */
-    if (in->move_left_pressed)
-        try_shift(g, -1);
-    if (in->move_right_pressed)
-        try_shift(g, +1);
+    /* 1. Movimento lateral com DAS/ARR (E10 T10.2-T10.4). */
+    shift_update(g, in);
 
-    /* 2. Rotação com wall kicks (docs/00 §6). Rotação que falha não consome
-     *    move reset; a que sucede conta como qualquer outro movimento. */
-    if (in->rot_cw_pressed || in->rot_ccw_pressed) {
-        RotationDir dir = in->rot_cw_pressed ? ROTATE_CW : ROTATE_CCW;
+    /* 2. Rotação com wall kicks (docs/00 §6) + 180° (E10 T10.5). Rotação que
+     *    falha não consome move reset; a que sucede conta como qualquer
+     *    outro movimento. */
+    if (in->pressed[ACT_ROT_180]) {
+        g->last_rot_from = g->active.rot;
+        g->last_rot_to = (Rotation)(((int)g->active.rot + 2) % 4);
+        if (try_rotate_180(g))
+            on_successful_move(g);
+    } else if (in->pressed[ACT_ROT_CW] || in->pressed[ACT_ROT_CCW]) {
+        RotationDir dir = in->pressed[ACT_ROT_CW] ? ROTATE_CW : ROTATE_CCW;
         g->last_rot_from = g->active.rot;
         g->last_rot_to = (Rotation)(((int)g->active.rot + (dir == ROTATE_CW ? 1 : 3)) % 4);
         if (srs_try_rotate(&g->board, &g->active, dir, &g->last_kick_index))
@@ -196,7 +314,7 @@ static void game_play_step(Game *g, const InputState *in) {
     /* 3. Gravidade acumulada. `while` (não `if`): em nível alto o delay fica
      *    menor que o dt fixo e a peça desce várias linhas por tick. */
     double delay = gravity_delay_seconds(g->level);
-    if (in->soft_drop_held) {
+    if (in->held[ACT_SOFT_DROP]) {
         double sd = delay / JB_SOFT_DROP_FACTOR;
         if (sd < delay) /* piso: nunca mais lento que a gravidade natural */
             delay = sd;
@@ -210,7 +328,7 @@ static void game_play_step(Game *g, const InputState *in) {
         }
         g->active.row += 1;
         g->gravity_accum -= delay;
-        if (in->soft_drop_held) /* pontos de soft drop somam só no lock (T08.2) */
+        if (in->held[ACT_SOFT_DROP]) /* pontos de soft drop somam só no lock (T08.2) */
             g->soft_drop_cells += 1;
     }
 

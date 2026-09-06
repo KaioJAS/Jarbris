@@ -1,10 +1,11 @@
 # Handoff — Jarbris
 
-Estado em: **`4ce0ef2`**, fim da E11 (máquina de estados completa + menu
-navegável + persistência). Tag mais recente ainda é **`v0.1.0`** (fim da
-E08) — E09, E10 e E11 foram commitadas sem tag, por escolha do usuário. Ramo
-`main`, working tree limpo. Para quem pegar o projeto a partir daqui —
-sessão nova, outra pessoa, ou eu mesmo mais tarde.
+Estado em: **`2a6f5a1`**, fim da E12 (tweens/shake/partículas, catálogo de
+animação, SDL2_mixer sem assets, T-spin+Back-to-Back, boot screen). Tag mais
+recente ainda é **`v0.1.0`** (fim da E08) — E09 a E12 foram commitadas sem
+tag, por escolha do usuário. Ramo `main`, working tree limpo. Para quem
+pegar o projeto a partir daqui — sessão nova, outra pessoa, ou eu mesmo mais
+tarde.
 
 ## O que é
 
@@ -20,25 +21,31 @@ verdade de mecânica, timing e convenções.
 ```bash
 make build && make run     # nativo — precisa cmake, pkg-config, clang-format,
                             # libsdl2-dev, libsdl2-ttf-dev, libsdl2-mixer-dev
-make test                  # ctest, 10/10 alvos
+make test                  # ctest, 13/13 alvos
 make docker                # shell dentro do container (tudo pré-instalado lá)
 ```
 
-`./build/jarbris` abre no **menu principal** (PLAY/START LEVEL/CONTROLS/
-RECORDS/QUIT, navega com ↑↓, Enter seleciona). **Enter** em PLAY começa
-(countdown de 3), **←/→** movem (com DAS/ARR de verdade), **X/Z** giram (com
-wall kick de verdade), **A** roda 180° (extensão fora da Guideline),
-**Espaço** faz hard drop, **C/Shift** dá hold, **↓** segura pra soft drop,
-**Esc/P** pausa (esconde o campo) ou volta ao menu (do game over), **R**
-reinicia (do game over), **F3** liga o overlay de debug. Peças caem,
-empilham, completam linha, sobem de nível, pontuam, mostram ghost e next
-queue. Game over detecta block out e lock out, mostra estatísticas e salva
-score em `~/.local/share/jarbris/scores.dat` (nome fixo "PLAYER" — tela de
-entrada de nome por caractere não foi construída, ver "Próximo"). Settings
-(DAS/ARR + remapeamento de teclas, feito na tela CONTROLS) persistem em
-`settings.ini` na mesma pasta.
+`./build/jarbris` abre num **boot screen** (~1.6s, nome "JARBRIS" com
+fade-in) e cai no **menu principal** (PLAY/START LEVEL/CONTROLS/RECORDS/
+QUIT, navega com ↑↓, Enter seleciona). **Enter** em PLAY começa (countdown
+de 3), **←/→** movem (com DAS/ARR de verdade), **X/Z** giram (com wall kick
+de verdade, incluindo detecção de T-spin/mini via 3-corner method), **A**
+roda 180° (extensão fora da Guideline), **Espaço** faz hard drop, **C/Shift**
+dá hold, **↓** segura pra soft drop, **Esc/P** pausa (esconde o campo) ou
+volta ao menu (do game over), **R** reinicia (do game over), **F3** liga o
+overlay de debug. Peças caem, empilham, completam linha (com flash/partículas/
+popup de score), sobem de nível, pontuam (com bônus de T-spin e streak de
+Back-to-Back ×1.5), mostram ghost e next queue, tremem a tela em hard
+drop/quad/level-up. Efeitos sonoros e música tocam via SDL2_mixer *se* houver
+arquivos de asset em `assets/sfx`/`assets/music` — sem eles, silencioso e sem
+erro (nenhum asset real foi incluído nesta etapa, ver "Decisões deliberadas").
+Game over detecta block out e lock out, mostra estatísticas e salva score em
+`~/.local/share/jarbris/scores.dat` (nome fixo "PLAYER" — tela de entrada de
+nome por caractere não foi construída, ver "Próximo"). Settings (DAS/ARR +
+volumes de SFX/música + remapeamento de teclas, feito na tela CONTROLS)
+persistem em `settings.ini` na mesma pasta.
 
-## O que já foi entregue (E00–E11)
+## O que já foi entregue (E00–E12)
 
 | Tag/commit | Entrega |
 |---|---|
@@ -57,18 +64,23 @@ entrada de nome por caractere não foi construída, ver "Próximo"). Settings
 | `7795c3d` | **E11 parte 1** (sem tag): máquina de estados completa — `STATE_COUNTDOWN`/`STATE_PAUSED`/`STATE_GAME_OVER` deixam de ser becos sem saída. Countdown de 3s, pausa esconde o campo, `TopOutReason` (block out + lock out, novo), nível inicial (`start_level`) sem mudar `scoring.c` |
 | `caedca6` | **E11 parte 2** (sem tag): `storage.c` sai do stub — `scores.dat`/`settings.ini` em `$XDG_DATA_HOME/jarbris` ou `~/.local/share/jarbris`, texto simples, tolerante a arquivo ausente/corrompido. Biblioteca `jarbris_storage` própria (sem SDL) pra testar em `ctest` puro |
 | `4ce0ef2` | **E11 parte 3** (sem tag): menu navegável de verdade (PLAY/START LEVEL/CONTROLS/RECORDS/QUIT), remapeamento funcional na tela CONTROLS, tela RECORDS lendo `scores.dat`. + fix de arquitetura em `input.c` (ver armadilhas abaixo) |
+| `de1c8a4` | **E12 parte 1** (sem tag): motor de animação SDL-free — `tween.c`/`shake.c`/`particles.c` (novos, em `jarbris_core`), pool fixo de 256 partículas (zero malloc), `FxEvents` acumulado em `game.c` (`Game.fx`, nunca zerado sozinho) |
+| `88e3a88` | **E12 parte 2** (sem tag): catálogo de animações ligado no `render.c` — lock flash, hard drop trail, level-up pulse, hold flash, spawn fade, game-over fade, floaters de score, `update_fx` consumindo `Game.fx` 1x por `render_frame` |
+| `1525c0d` | **E12 parte 3** (sem tag): integração SDL2_mixer (`audio.c`/`audio.h` novos) — `audio_init/play_sfx/play_music/set_*_volume`, resolução de caminho em 3 tentativas, no-op silencioso sem asset (nenhum `.wav`/`.ogg` real incluído, decisão do usuário — só a plumbing) |
+| `63dfbfc` | **E12 parte 4** (sem tag, opcional/T12.6): detecção de T-spin (3-corner method, incl. TST kick) + Back-to-Back — streak ×1.5 em clears consecutivos de quad/T-spin |
+| `2a6f5a1` | **E12 parte 5** (sem tag, T12.8): `STATE_BOOT` novo (primeiro valor do enum `GameState`), `draw_boot_screen` com fade-in de 0.3s, ~1.6s antes do menu |
 
 Cada entrega passou, no momento do commit, por: `-Wall -Wextra -Wpedantic
 -Werror` limpo (Debug — é o que `make build` usa; Release não é testado por
-padrão, mas o warning conhecido de lá já foi corrigido), `ctest` 10/10 alvos,
+padrão, mas o warning conhecido de lá já foi corrigido), `ctest` 13/13 alvos,
 `clang-format` limpo, `grep -rn SDL src/core/` vazio, build no
 container, e **build a partir de `git clone` limpo** (pegou bug real uma vez
 — ver abaixo). Reproduza isso pra qualquer etapa nova. Plano técnico de
 implementação (arquivo-por-arquivo, com assinaturas) de cada etapa a partir
 da E09 fica em `especificacoes-jarbris/EXX-plano-tecnico.md`, complementar à
-spec de produto `EXX-*.md` (a E11 não ganhou um desses — foi planejada e
-implementada direto na thread principal, sem subagente `planner`, por
-pedido do usuário de manter o ritmo visível).
+spec de produto `EXX-*.md` (E11 e E12 não ganharam um desses — foram
+planejadas e implementadas direto na thread principal, sem subagente
+`planner`, por pedido do usuário de manter o ritmo visível).
 
 ## Armadilhas já pisadas (não redescobrir)
 
@@ -128,6 +140,31 @@ pedido do usuário de manter o ritmo visível).
   `xdotool keydown` + `sleep` + `keyup` (≥100 ms) pra testes headless
   confiáveis. Teclado físico não tem esse problema (toque humano dura
   dezenas de ms).
+- **`FxEvents` (E12) precisou de uma 3ª granularidade de acumulação,
+  diferente das duas já existentes.** `InputState.pressed[]/released[]`
+  acumula por *poll* e é consumido 1x por *tick* (`input_end_tick`, ver
+  acima). `Game.fx` acumula por *tick* e é consumido 1x por *render_frame*
+  (main.c zera `game.fx` logo depois de `render_frame()` retornar) — é o
+  inverso do caso do input, porque agora o render pode ser mais lento que
+  os ticks. Mas SFX (T12.7) não podia usar nenhuma das duas: um evento real
+  do jogo (ex.: line clear) tem que disparar o som exatamente 1x, nem por
+  poll nem por frame de render — por *tick de jogo*. Solução: `main.c`
+  guarda `FxEvents fx_before = game.fx` antes de cada `game_update()` e
+  compara depois, tick a tick, pra decidir quais `audio_play_sfx()` chamar
+  — um terceiro padrão de diff, não de acumula-e-zera.
+- **Adicionar `STATE_BOOT` como primeiro valor do enum `GameState`
+  quebrou ~20 asserts em `test_game.c`** que assumiam `game_init()` cair
+  direto em `STATE_MENU`. Corrigido com um helper novo `init_past_boot()`
+  aplicado só nos ~7 pontos que dependiam da transição natural boot→menu
+  (testes que já faziam override direto de `g.state = STATE_PLAYING` não
+  foram afetados). Se nascer outro `GameState` no início da máquina de
+  estados, o mesmo padrão de quebra é esperado — procurar por
+  `game_init(&g` sem `init_past_boot` em volta.
+- **`SDL_INIT_AUDIO` foi adicionado em `main.c` (E12 parte 3) e verificado
+  explicitamente contra CI/headless sem dispositivo de áudio nenhum**
+  (ALSA falha) — `Mix_OpenAudio` falha graciosamente, `audio_init()`
+  retorna `false`, loga uma vez, e o jogo continua rodando normalmente
+  (`exit:0`). Testado dentro do container, que não tem device de áudio.
 
 ## Decisões deliberadas que não são bugs
 
@@ -181,35 +218,61 @@ pedido do usuário de manter o ritmo visível).
 - **Nome do score é sempre "PLAYER"** — não existe tela de entrada de nome
   por caractere. `storage_save_score` já funciona de ponta a ponta (testado
   com o jogo real, não só em unit test), só falta a UI de digitar o nome.
+- **Áudio (E12 T12.7) é só a integração SDL2_mixer — sem arquivos de asset
+  reais.** Escolha explícita do usuário via pergunta direta ("Só a
+  integração SDL2_mixer, Recomendado"): não sei gerar nem baixar áudio de
+  verdade, então `audio.c`/`audio.h` implementam a API completa
+  (`init/shutdown/play_sfx/play_music/stop_music/set_*_volume`), resolvem
+  caminho em 3 tentativas (mesmo padrão de `open_font_robust`), e fazem
+  no-op silencioso quando `assets/sfx/*.wav` ou `assets/music/*.ogg` não
+  existem (é o caso agora — as pastas nem existem no repo). Se algum dia
+  o usuário fornecer arquivos reais ou pedir pra buscar, é só colocar em
+  `assets/sfx/`/`assets/music/` com os nomes que `resolve_asset_path`
+  espera (ver `audio.c`) — nenhum código muda.
+- **Valores de bônus de T-spin (`JB_SCORE_TSPIN=400`, `JB_SCORE_TSPIN_MINI=
+  100`, em `config.h`) são interpretação própria, não da spec.**
+  `docs/00-contexto-investigativo.md §7` só dá a tabela single/double/
+  triple/quad e o multiplicador B2B ×1.5 — não especifica pontuação de
+  T-spin. Documentado com comentário proeminente no `config.h` de propósito
+  (instrução global: nunca inventar comportamento escondido). Mini vale
+  1/4 do pleno, mesma proporção usada entre single e quad.
+- **T12.6 (T-spin/B2B) era opcional na spec e foi implementado mesmo
+  assim** — escolha do usuário ("Fazer as duas") quando perguntado se
+  fazia só o obrigatório (T12.8, boot screen) ou os dois.
 
 ## Estrutura
 
 ```
-src/core/       C puro, ZERO include de SDL (verificado toda etapa)
-src/platform/   SDL: render.c (campo+HUD+menu+overlay+fonte 5x7 p/ debug),
-                input.c, storage.c (SDL-free — lib própria jarbris_storage),
-                anim.c (stub), audio.c (stub)
+src/core/       C puro, ZERO include de SDL (verificado toda etapa) —
+                agora inclui tween.c/shake.c/particles.c (E12, SDL-free)
+src/platform/   SDL: render.c (campo+HUD+menu+overlay+fonte 5x7 p/ debug+
+                catálogo de animação+boot screen), input.c,
+                storage.c (SDL-free — lib própria jarbris_storage),
+                anim.c (stub — a lógica de animação real ficou em
+                src/core/tween.c+shake.c+particles.c, não aqui), audio.c
 include/jarbris/  headers espelhando os módulos
-tests/          10 alvos ctest (10/10), um por módulo —
+tests/          13 alvos ctest (13/13), um por módulo —
                 tests/CMakeLists.txt precisa ganhar uma entrada nova sempre
                 que nascer um test_*.c (test_storage é um caso especial: liga
                 em jarbris_storage, não jarbris_core — ver CMakeLists.txt raiz)
 assets/fonts/   DejaVu Sans/Bold (Bitstream Vera License) + LICENSE-DEJAVU.txt
+                (assets/sfx/, assets/music/ ainda não existem — ver acima)
 tools/lsan.supp supressões de leak do SDL/X11/Mesa (falso-positivo conhecido)
 ```
 
-## Próximo: E12 em diante
+## Próximo: E13
 
 | Etapa | Entrega |
 |---|---|
-| **E12** | Tweens, screen shake, partículas, áudio (SDL2_mixer), paleta/identidade final, detecção de T-spin (`srs_try_rotate` já tem o 4º parâmetro pra isso) — tag `v0.3.0` |
 | E13 | Build release, empacotamento, CI, cross-compile Windows — tag `v1.0.0` |
 
-Dentro da E11, ficou pendente (documentado acima em "Decisões deliberadas",
-não é bug, mas é trabalho real se algum dia importar): tela de entrada de
-nome por caractere pro score (hoje sempre "PLAYER"), remapeamento de mais
-de 1 slot por Action pela UI. Nenhuma etapa numerada foi reservada pra isso
-— entra onde fizer sentido quando/se importar.
+Pendências reais (documentadas acima em "Decisões deliberadas", não são
+bugs, mas são trabalho real se algum dia importar): tela de entrada de nome
+por caractere pro score (hoje sempre "PLAYER"), remapeamento de mais de 1
+slot por Action pela UI, arquivos de asset de áudio reais (SFX .wav, música
+.ogg — a plumbing do SDL2_mixer já está pronta e testada, só falta o
+conteúdo). Nenhuma etapa numerada foi reservada pra essas três — entram
+onde fizer sentido quando/se importar.
 
 ## Pendente do lado do usuário
 

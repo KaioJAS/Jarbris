@@ -1,10 +1,10 @@
 # Handoff — Jarbris
 
-Estado em: **`366dcdd`**, fim da E10 (input abstrato + DAS/ARR + rotação
-180°). Tag mais recente ainda é **`v0.1.0`** (fim da E08) — E09 e E10 foram
-commitadas sem tag, por escolha do usuário. Ramo `main`, working tree limpo.
-Para quem pegar o projeto a partir daqui — sessão nova, outra pessoa, ou eu
-mesmo mais tarde.
+Estado em: **`4ce0ef2`**, fim da E11 (máquina de estados completa + menu
+navegável + persistência). Tag mais recente ainda é **`v0.1.0`** (fim da
+E08) — E09, E10 e E11 foram commitadas sem tag, por escolha do usuário. Ramo
+`main`, working tree limpo. Para quem pegar o projeto a partir daqui —
+sessão nova, outra pessoa, ou eu mesmo mais tarde.
 
 ## O que é
 
@@ -20,20 +20,25 @@ verdade de mecânica, timing e convenções.
 ```bash
 make build && make run     # nativo — precisa cmake, pkg-config, clang-format,
                             # libsdl2-dev, libsdl2-ttf-dev, libsdl2-mixer-dev
-make test                  # ctest, 9 alvos (20/20 testes desde a E10)
+make test                  # ctest, 10/10 alvos
 make docker                # shell dentro do container (tudo pré-instalado lá)
 ```
 
-`./build/jarbris` abre a janela, **Enter** começa, **←/→** movem (com DAS/ARR
-de verdade), **X/Z** giram (com wall kick de verdade), **A** roda 180°
-(extensão fora da Guideline), **Espaço** faz hard drop, **C/Shift** dá hold,
-**↓** segura pra soft drop, **F3** liga o overlay de debug
-(FPS/tick/estado/rotação/lock/etc). Peças caem, empilham, completam linha,
-sobem de nível, pontuam, mostram ghost e next queue. Sem menu de verdade, sem
-pause de verdade, sem game over visível, sem remapeamento/persistência de
-settings ainda — isso é o que falta (ver "Próximo" abaixo).
+`./build/jarbris` abre no **menu principal** (PLAY/START LEVEL/CONTROLS/
+RECORDS/QUIT, navega com ↑↓, Enter seleciona). **Enter** em PLAY começa
+(countdown de 3), **←/→** movem (com DAS/ARR de verdade), **X/Z** giram (com
+wall kick de verdade), **A** roda 180° (extensão fora da Guideline),
+**Espaço** faz hard drop, **C/Shift** dá hold, **↓** segura pra soft drop,
+**Esc/P** pausa (esconde o campo) ou volta ao menu (do game over), **R**
+reinicia (do game over), **F3** liga o overlay de debug. Peças caem,
+empilham, completam linha, sobem de nível, pontuam, mostram ghost e next
+queue. Game over detecta block out e lock out, mostra estatísticas e salva
+score em `~/.local/share/jarbris/scores.dat` (nome fixo "PLAYER" — tela de
+entrada de nome por caractere não foi construída, ver "Próximo"). Settings
+(DAS/ARR + remapeamento de teclas, feito na tela CONTROLS) persistem em
+`settings.ini` na mesma pasta.
 
-## O que já foi entregue (E00–E10)
+## O que já foi entregue (E00–E11)
 
 | Tag/commit | Entrega |
 |---|---|
@@ -49,16 +54,21 @@ settings ainda — isso é o que falta (ver "Próximo" abaixo).
 | `cb8cc50` | **E09** (sem tag): ghost piece, hard drop, hold, next queue com preview centralizado pela bounding box real; + fix da tela de menu ("PRESS ENTER TO START" no lugar da palavra "MENU" crua) |
 | `366dcdd` | **E10** (sem tag): `InputState` virou `Action`/`held`/`pressed`/`released` (sem SDL em `game.c`), DAS (10 frames) + ARR (2 frames) de verdade, troca de direção/last-key-wins, rotação 180° atômica |
 | *(pós-E10)* | fix: warning de `-Wformat-truncation` em build Release (`kick_buf` no overlay de debug) — só aparecia em `-DCMAKE_BUILD_TYPE=Release`, nunca pego pelo `make build` (sempre Debug) |
+| `7795c3d` | **E11 parte 1** (sem tag): máquina de estados completa — `STATE_COUNTDOWN`/`STATE_PAUSED`/`STATE_GAME_OVER` deixam de ser becos sem saída. Countdown de 3s, pausa esconde o campo, `TopOutReason` (block out + lock out, novo), nível inicial (`start_level`) sem mudar `scoring.c` |
+| `caedca6` | **E11 parte 2** (sem tag): `storage.c` sai do stub — `scores.dat`/`settings.ini` em `$XDG_DATA_HOME/jarbris` ou `~/.local/share/jarbris`, texto simples, tolerante a arquivo ausente/corrompido. Biblioteca `jarbris_storage` própria (sem SDL) pra testar em `ctest` puro |
+| `4ce0ef2` | **E11 parte 3** (sem tag): menu navegável de verdade (PLAY/START LEVEL/CONTROLS/RECORDS/QUIT), remapeamento funcional na tela CONTROLS, tela RECORDS lendo `scores.dat`. + fix de arquitetura em `input.c` (ver armadilhas abaixo) |
 
 Cada entrega passou, no momento do commit, por: `-Wall -Wextra -Wpedantic
 -Werror` limpo (Debug — é o que `make build` usa; Release não é testado por
-padrão, mas o warning conhecido de lá já foi corrigido), `ctest` (20/20 desde
-a E10), `clang-format` limpo, `grep -rn SDL src/core/` vazio, build no
+padrão, mas o warning conhecido de lá já foi corrigido), `ctest` 10/10 alvos,
+`clang-format` limpo, `grep -rn SDL src/core/` vazio, build no
 container, e **build a partir de `git clone` limpo** (pegou bug real uma vez
 — ver abaixo). Reproduza isso pra qualquer etapa nova. Plano técnico de
 implementação (arquivo-por-arquivo, com assinaturas) de cada etapa a partir
 da E09 fica em `especificacoes-jarbris/EXX-plano-tecnico.md`, complementar à
-spec de produto `EXX-*.md`.
+spec de produto `EXX-*.md` (a E11 não ganhou um desses — foi planejada e
+implementada direto na thread principal, sem subagente `planner`, por
+pedido do usuário de manter o ritmo visível).
 
 ## Armadilhas já pisadas (não redescobrir)
 
@@ -97,6 +107,27 @@ spec de produto `EXX-*.md`.
   `-DCMAKE_BUILD_TYPE=Release` manualmente. Corrigido (buffer 16 bytes,
   pós-E10); se algum warning parecido aparecer só em Release, é o mesmo tipo
   de gap — vale rodar Release de vez em quando, não só Debug.
+- **BUG REAL descoberto na E11 (corrigido): `input_poll()` zerava
+  `pressed[]`/`released[]` a cada chamada, mas o render loop (que chama
+  `input_poll`) e o passo fixo de 60 Hz (`game_update`) rodam em taxas
+  diferentes.** Sempre que o render roda mais rápido que os ticks —
+  headless sem vsync (é o caso de qualquer teste com Xvfb), ou um monitor
+  144 Hz+ mesmo COM vsync — vários `input_poll()` acontecem entre dois
+  ticks, e um toque rápido podia ser sobrescrito antes do jogo consumir.
+  Fix: `input_poll` agora ACUMULA (OR) as bordas; `input_end_tick` (nova
+  função em `input.h`/`input.c`) limpa isso só depois que um `game_update()`
+  de verdade rodou — `main.c` chama `input_end_tick(&input)` logo após cada
+  `game_update` dentro do `while (accumulator >= JB_FIXED_DT)`. Isso é
+  arquitetural, não específico do menu — hard drop/hold/pausa/restart
+  (qualquer ação de `pressed[]`) tinham o mesmo risco, só que o menu expôs
+  primeiro porque a navegação depende de toques isolados sem repetição.
+- **Testes headless com `xdotool key` (toque único, ~12 ms) continuam
+  não-confiáveis** mesmo depois do fix acima — o fix resolve "o toque foi
+  capturado por um poll mas perdido antes do tick consumir", não "nenhum
+  poll nunca amostrou o toque porque ele durou menos que um frame". Use
+  `xdotool keydown` + `sleep` + `keyup` (≥100 ms) pra testes headless
+  confiáveis. Teclado físico não tem esse problema (toque humano dura
+  dezenas de ms).
 
 ## Decisões deliberadas que não são bugs
 
@@ -124,28 +155,61 @@ spec de produto `EXX-*.md`.
   `arr_frames` existem como campos em `ShiftState` (não `#define`) só pra
   permitir teste unitário de ARR=0, não como feature de produto pronta. Ver
   "Decisão de escopo" em `especificacoes-jarbris/E10-plano-tecnico.md`.
+  **Resolvido na E11 parte 3** — remapeamento e persistência de DAS/ARR
+  funcionam de verdade agora, via a tela CONTROLS do menu.
+- **`game.c`/`jarbris_core` NUNCA chama `storage_*` nem `input_set_keymap`
+  diretamente** — mesmo `storage.c` sendo SDL-free (poderia, em tese,
+  linkar sem violar a regra de "zero SDL"), isso quebraria o isolamento de
+  `jarbris_core` como lib standalone testável sem plataforma nenhuma.
+  Padrão usado: `game.c` só REGISTRA a intenção num campo do `Game`
+  (`Game.pending_remap` pro remapeamento; a transição pra
+  `STATE_GAME_OVER` pro score) — quem aplica de verdade (`input_set_keymap`,
+  `storage_save_score`, `storage_save_settings`) é sempre o `main.c`. Não
+  repetir a tentação de "só chamar direto, é mais simples" numa etapa
+  futura.
+- **Navegação do menu (E11) reaproveita `Action` já existentes** —
+  `ACT_ROT_CW` (Up/X) e `ACT_SOFT_DROP` (Down) viram "menu up/down",
+  `ACT_LEFT`/`ACT_RIGHT` ajustam o nível inicial — em vez de criar
+  `ACT_UP`/`ACT_DOWN` só pro menu. Zero conflito real: essas Actions não
+  fazem nada fora de `STATE_PLAYING`. X também move a seleção pra cima
+  (é scancode extra de `ACT_ROT_CW`) — reconhecido, não é bug.
+- **Remapeamento (tela CONTROLS) só troca o slot 0** de até 3 scancodes por
+  Action — não dá pra ter 2 teclas customizadas pela UI (os defaults com 2-3
+  teclas, tipo `ACT_ROT_CCW` = Z/Ctrl, continuam valendo nos slots 1-2 até
+  alguém rebindar de novo). Simplificação deliberada pra não construir uma
+  UI de "escolha qual slot" nesta etapa.
+- **Nome do score é sempre "PLAYER"** — não existe tela de entrada de nome
+  por caractere. `storage_save_score` já funciona de ponta a ponta (testado
+  com o jogo real, não só em unit test), só falta a UI de digitar o nome.
 
 ## Estrutura
 
 ```
 src/core/       C puro, ZERO include de SDL (verificado toda etapa)
-src/platform/   SDL: render.c (campo+HUD+overlay+fonte 5x7 embutida p/ debug),
-                input.c, storage.c (stub), anim.c (stub), audio.c (stub)
+src/platform/   SDL: render.c (campo+HUD+menu+overlay+fonte 5x7 p/ debug),
+                input.c, storage.c (SDL-free — lib própria jarbris_storage),
+                anim.c (stub), audio.c (stub)
 include/jarbris/  headers espelhando os módulos
-tests/          9 alvos ctest (20/20 testes desde a E10), um por módulo —
+tests/          10 alvos ctest (10/10), um por módulo —
                 tests/CMakeLists.txt precisa ganhar uma entrada nova sempre
-                que nascer um test_*.c
+                que nascer um test_*.c (test_storage é um caso especial: liga
+                em jarbris_storage, não jarbris_core — ver CMakeLists.txt raiz)
 assets/fonts/   DejaVu Sans/Bold (Bitstream Vera License) + LICENSE-DEJAVU.txt
 tools/lsan.supp supressões de leak do SDL/X11/Mesa (falso-positivo conhecido)
 ```
 
-## Próximo: E11 em diante
+## Próximo: E12 em diante
 
 | Etapa | Entrega |
 |---|---|
-| **E11** | Menu de verdade (título, remapeamento de T10.6), pause, countdown, game over (hoje block-out só trava silenciosamente — `game_spawn_piece`/`handle_hold` retornam com `has_active = false` e nada acontece), `storage.c` (scores/settings — inclui a persistência de A10.8/T10.7 que a E10 deixou pra cá) — tag `v0.2.0` |
-| E12 | Tweens, screen shake, partículas, áudio (SDL2_mixer), paleta/identidade final — tag `v0.3.0` |
+| **E12** | Tweens, screen shake, partículas, áudio (SDL2_mixer), paleta/identidade final, detecção de T-spin (`srs_try_rotate` já tem o 4º parâmetro pra isso) — tag `v0.3.0` |
 | E13 | Build release, empacotamento, CI, cross-compile Windows — tag `v1.0.0` |
+
+Dentro da E11, ficou pendente (documentado acima em "Decisões deliberadas",
+não é bug, mas é trabalho real se algum dia importar): tela de entrada de
+nome por caractere pro score (hoje sempre "PLAYER"), remapeamento de mais
+de 1 slot por Action pela UI. Nenhuma etapa numerada foi reservada pra isso
+— entra onde fizer sentido quando/se importar.
 
 ## Pendente do lado do usuário
 
@@ -153,10 +217,11 @@ tools/lsan.supp supressões de leak do SDL/X11/Mesa (falso-positivo conhecido)
   completo (`lock → clear → score com nível anterior → level-up`) com testes
   determinísticos e uma simulação de bot que chegou ao nível 2 real, mas
   chegar ao nível 10 por bot exigiria uma IA de Tetris de verdade. É jogo
-  humano mesmo, ~5–10 min. Ainda pendente — não refeito depois da E09/E10.
-- **Playtest manual de ghost/hold/hard drop/DAS-ARR/rotação 180°** — validado
-  por teste unitário + verificação headless (Xvfb/xdotool) com screenshot,
-  mas nenhum humano jogou ainda pós-E09/E10. Vale sentir o "feel" do DAS/ARR
-  (167 ms / 33 ms) num teclado de verdade.
+  humano mesmo, ~5–10 min. Ainda pendente — não refeito desde a E08.
+- **Playtest manual de ghost/hold/hard drop/DAS-ARR/rotação 180°/menu/game
+  over/pausa** — validado por teste unitário + verificação headless
+  (Xvfb/xdotool) com screenshot em cada etapa, mas nenhum humano jogou uma
+  partida completa ainda pós-E09/E10/E11. Vale sentir o "feel" do DAS/ARR
+  (167 ms / 33 ms) e da navegação do menu num teclado de verdade.
 - Nenhuma pergunta em aberto no momento — segui o roteiro da SDD nas decisões
   de escopo; qualquer desvio está documentado acima ou nos commits.

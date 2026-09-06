@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "jarbris/board.h"
 #include "jarbris/config.h"
@@ -27,6 +28,7 @@
 #include "jarbris/input.h"
 #include "jarbris/render.h"
 #include "jarbris/scoring.h"
+#include "jarbris/storage.h"
 
 int main(int argc, char **argv) {
     bool vsync = true;
@@ -67,8 +69,17 @@ int main(int argc, char **argv) {
     InputState input;
     input_init(&input);
 
+    /* E11 T11.6: aplica settings persistidos ANTES do 1º frame — remapeamento
+     * (se houver) e DAS/ARR. Arquivo ausente/corrompido cai nos defaults
+     * (storage_load_settings nunca falha por isso, ver storage.c). */
+    Settings settings;
+    storage_load_settings(&settings);
+    input_set_keymap(settings.keymap);
+
     Game game;
     game_init(&game, (uint64_t)SDL_GetPerformanceCounter());
+    game.shift.das_frames = settings.das_frames;
+    game.shift.arr_frames = settings.arr_frames;
 
     if (dump_frame_path) {
         /* Entra em PLAYING (nasce uma peça) e monta um padrão de demonstração:
@@ -100,6 +111,7 @@ int main(int argc, char **argv) {
     bool debug_overlay = false;
     uint32_t debug_rng = 0x1234567u;
     bool running = true;
+    GameState prev_state = game.state;
     while (running) {
         Uint64 now = SDL_GetPerformanceCounter();
         double frame_time = (double)(now - prev) / perf_freq;
@@ -124,6 +136,26 @@ int main(int argc, char **argv) {
         while (accumulator >= JB_FIXED_DT) {
             game_update(&game, &input, JB_FIXED_DT);
             accumulator -= JB_FIXED_DT;
+
+            /* E11 T11.4/A11.7: salva o score assim que entra em GAME_OVER
+             * (borda de subida no state, não a cada tick parado nele — senão
+             * duplicaria a entrada no top 10 a cada frame). Nome fixo por
+             * enquanto: a tela de entrada de nome é da UI de menu (E11 parte
+             * 3), ainda não construída; salvar já funciona e é o que faz
+             * A11.7 valer de verdade num run real. */
+            if (game.state == STATE_GAME_OVER && prev_state != STATE_GAME_OVER) {
+                HighScore hs = {0};
+                snprintf(hs.name, sizeof(hs.name), "PLAYER");
+                hs.score = game.score;
+                hs.level = game.level;
+                hs.lines = game.lines_total;
+                time_t now = time(NULL);
+                struct tm tm_now;
+                localtime_r(&now, &tm_now);
+                strftime(hs.date, sizeof(hs.date), "%Y-%m-%d", &tm_now);
+                storage_save_score(&hs);
+            }
+            prev_state = game.state;
         }
 
         render_frame(renderer, &game, accumulator / JB_FIXED_DT);

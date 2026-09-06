@@ -2,13 +2,12 @@
 
 #include <SDL2/SDL.h>
 
-/* Mapa padrão (T10.6), até 3 scancodes por ação; slots não usados =
- * SDL_SCANCODE_UNKNOWN (valor 0 — nunca aparece "pressionado de verdade" em
- * SDL_GetKeyboardState, seguro como terminador). Tabela em vez de switch:
- * quando a E11 ligar remapeamento de verdade, troca-se esta tabela por uma
- * carregada de settings.ini sem mexer no resto de input_poll — ver
- * especificacoes-jarbris/E10-plano-tecnico.md. */
-static const SDL_Scancode kKeymap[ACT_COUNT][3] = {
+/* Mapa padrão (T10.6), até JB_KEYMAP_SLOTS scancodes por ação; slots não
+ * usados = SDL_SCANCODE_UNKNOWN (valor 0 — nunca aparece "pressionado de
+ * verdade" em SDL_GetKeyboardState, seguro como terminador). Não é mais
+ * `const` (E11 T11.6): input_set_keymap troca linhas em runtime, chamado do
+ * main.c depois de storage_load_settings — ver input_set_keymap abaixo. */
+static SDL_Scancode kKeymap[ACT_COUNT][JB_KEYMAP_SLOTS] = {
     [ACT_LEFT] = {SDL_SCANCODE_LEFT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
     [ACT_RIGHT] = {SDL_SCANCODE_RIGHT, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
     [ACT_SOFT_DROP] = {SDL_SCANCODE_DOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN},
@@ -82,7 +81,7 @@ void input_poll(InputState *in) {
     const Uint8 *ks = SDL_GetKeyboardState(NULL);
     for (int a = 0; a < ACT_COUNT; ++a) {
         bool now = false;
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < JB_KEYMAP_SLOTS; ++k) {
             SDL_Scancode sc = kKeymap[a][k];
             if (sc != SDL_SCANCODE_UNKNOWN && ks[sc])
                 now = true;
@@ -92,4 +91,23 @@ void input_poll(InputState *in) {
         in->released[a] = !now && prev_held[a];
         prev_held[a] = now;
     }
+}
+
+void input_set_keymap(int keymap[ACT_COUNT][JB_KEYMAP_SLOTS]) {
+    for (int a = 0; a < ACT_COUNT; ++a) {
+        bool any_nonzero = false;
+        for (int k = 0; k < JB_KEYMAP_SLOTS; ++k)
+            if (keymap[a][k] != 0)
+                any_nonzero = true;
+        if (!any_nonzero) /* settings sem essa ação (arquivo velho/ausente): mantém o padrão */
+            continue;
+        for (int k = 0; k < JB_KEYMAP_SLOTS; ++k)
+            kKeymap[a][k] = (SDL_Scancode)keymap[a][k];
+    }
+}
+
+void input_get_keymap(int out_keymap[ACT_COUNT][JB_KEYMAP_SLOTS]) {
+    for (int a = 0; a < ACT_COUNT; ++a)
+        for (int k = 0; k < JB_KEYMAP_SLOTS; ++k)
+            out_keymap[a][k] = (int)kKeymap[a][k];
 }

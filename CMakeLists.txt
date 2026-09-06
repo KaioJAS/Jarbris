@@ -30,14 +30,18 @@ add_library(jarbris_core STATIC
 target_include_directories(jarbris_core PUBLIC include)
 target_link_libraries(jarbris_core PUBLIC m)
 
+# storage.c não usa SDL (só libc: fopen/stat/getenv) — biblioteca própria
+# pra poder linkar em test_storage sem arrastar SDL pros testes (E11 T11.6).
+add_library(jarbris_storage STATIC src/platform/storage.c)
+target_include_directories(jarbris_storage PUBLIC include)
+
 add_executable(jarbris
   src/main.c
   src/platform/render.c
   src/platform/input.c
   src/platform/anim.c
-  src/platform/storage.c
 )
-target_link_libraries(jarbris PRIVATE jarbris_core SDL2::SDL2 SDL2_ttf::SDL2_ttf)
+target_link_libraries(jarbris PRIVATE jarbris_core jarbris_storage SDL2::SDL2 SDL2_ttf::SDL2_ttf)
 
 enable_testing()
 add_subdirectory(tests)

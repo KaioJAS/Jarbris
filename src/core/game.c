@@ -93,9 +93,11 @@ static void start_new_game(Game *g) {
     g->has_active = false;
     g->hold.piece = PIECE_NONE;
     g->hold.used = false;
-    g->shift = (ShiftState){0};
-    g->shift.das_frames = JB_DAS_FRAMES;
-    g->shift.arr_frames = JB_ARR_FRAMES;
+    /* das_frames/arr_frames NÃO voltam pro macro-padrão aqui: são preferência
+     * do jogador (settings.ini, E11 T11.6), não estado transitório de
+     * partida — só direction/counters/charged (o "meio" do gesto de mover)
+     * precisam zerar entre partidas. */
+    g->shift = (ShiftState){.das_frames = g->shift.das_frames, .arr_frames = g->shift.arr_frames};
     g->score = 0;
     g->lines_total = 0;
     g->level = g->start_level;

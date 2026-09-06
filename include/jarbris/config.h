@@ -16,10 +16,15 @@
 #define JB_LOCK_RESET_LIMIT 15
 #define JB_DAS_FRAMES 10
 #define JB_ARR_FRAMES 2
+#define JB_DAS_FRAMES_MIN 1 /* faixa ajustável nos settings (E10 T10.7 / E11 T11.6) */
+#define JB_DAS_FRAMES_MAX 20
+#define JB_ARR_FRAMES_MIN 0 /* 0 = deslize instantâneo até a parede (A10.7) */
+#define JB_ARR_FRAMES_MAX 10
 #define JB_SOFT_DROP_FACTOR 20.0 /* soft drop = gravidade * fator; piso = gravidade natural */
 
 #define JB_LINES_PER_LEVEL 10
 #define JB_NEXT_QUEUE_SIZE 5
+#define JB_KEYMAP_SLOTS 3 /* scancodes por Action — kKeymap (input.c) e Settings (storage.h) */
 
 #define JB_COUNTDOWN_SEC 3.0 /* 3-2-1 antes de jogar/retomar (E11 T11.2) */
 #define JB_LEVEL_MIN 1

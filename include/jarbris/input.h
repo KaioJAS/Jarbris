@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 
+#include "jarbris/config.h"
+
 /* Camada de input abstrata (E10 T10.1). game.c consome só Action/InputState —
  * nunca SDL_Scancode (A10.9). A tradução de eventos SDL vive em
  * src/platform/input.c.
@@ -45,5 +47,20 @@ void input_init(InputState *in);
  * *_pressed avulsos) valem só para o poll atual: são recomputados do zero em
  * cada chamada, por diff contra o estado físico do teclado no poll anterior. */
 void input_poll(InputState *in);
+
+/* Remapeamento (E11 T11.6). `keymap` usa a mesma convenção de
+ * `Settings.keymap` em storage.h: scancode como `int` puro (0 = slot
+ * vazio), não `SDL_Scancode` — por isso esta declaração não precisa de SDL
+ * nem storage.h. Ações cujos 3 slots vierem todos 0 mantêm o mapa padrão
+ * embutido (settings ausente/sem essa ação ainda) — ver input.c.
+ * Sem `const`: `int[N][M]` -> `const int[N][M]` não é uma conversão válida
+ * em C antes do C23 (-Wpedantic acusa) — a função só lê `keymap`, não
+ * escreve nele, apesar da assinatura. */
+void input_set_keymap(int keymap[ACT_COUNT][JB_KEYMAP_SLOTS]);
+
+/* Mapa de teclas atual (padrão embutido + qualquer override já aplicado por
+ * input_set_keymap) — pra uma tela de Controles mostrar/editar e pra
+ * persistir de volta em storage_save_settings. */
+void input_get_keymap(int out_keymap[ACT_COUNT][JB_KEYMAP_SLOTS]);
 
 #endif /* JARBRIS_INPUT_H */

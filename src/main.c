@@ -22,6 +22,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "jarbris/audio.h"
 #include "jarbris/board.h"
 #include "jarbris/config.h"
 #include "jarbris/game.h"
@@ -55,7 +56,8 @@ int main(int argc, char **argv) {
     }
     scoring_set_classic(classic);
 
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) !=
+        0) { /* AUDIO: SDL2_mixer precisa (E12 T12.7) */
         SDL_Log("SDL_Init: %s", SDL_GetError());
         return 1;
     }
@@ -76,6 +78,17 @@ int main(int argc, char **argv) {
     storage_load_settings(&settings);
     input_set_keymap(settings.keymap);
 
+    /* E12 T12.7: abre o dispositivo de áudio e aplica os volumes salvos.
+     * Sem asset de verdade ainda (decisão do usuário — ver HANDOFF.md): cada
+     * SFX/a trilha ausente vira no-op silencioso dentro de audio.c, nunca
+     * falha aqui. audio_init só retorna false se o PRÓPRIO dispositivo de
+     * áudio não abrir (sem placa de som, por exemplo) — nesse caso o jogo
+     * segue mudo, sem travar. */
+    audio_init(); /* false só sem dispositivo de áudio nenhum — segue mudo, não trava */
+    audio_set_sfx_volume(settings.sfx_volume);
+    audio_set_music_volume(settings.music_volume);
+    audio_play_music();
+
     Game game;
     game_init(&game, (uint64_t)SDL_GetPerformanceCounter());
     game.shift.das_frames = settings.das_frames;
@@ -95,6 +108,7 @@ int main(int argc, char **argv) {
         board_set(&game.board, JB_BUFFER_ROWS, 4, PIECE_T); /* topo visível      */
         render_frame(renderer, &game, 0.5);
         bool ok = render_dump_bmp(renderer, dump_frame_path);
+        audio_shutdown();
         render_shutdown(renderer);
         SDL_Quit();
         return ok ? 0 : 1;
@@ -134,8 +148,37 @@ int main(int argc, char **argv) {
             board_debug_fill(&game.board, (PieceType)input.debug_fill, &debug_rng);
 
         while (accumulator >= JB_FIXED_DT) {
+            FxEvents fx_before =
+                game.fx; /* pra detectar borda POR TICK, não por frame — ver abaixo */
             game_update(&game, &input, JB_FIXED_DT);
             accumulator -= JB_FIXED_DT;
+
+            /* E12 T12.7: SFX — comparação tick-a-tick, não frame-a-frame
+             * como o resto de `fx` (que main.c só zera 1x por render_frame,
+             * ver mais abaixo). Cada evento de jogo deve soar exatamente 1
+             * vez; se comparasse contra o estado já zerado do frame anterior
+             * em vez do tick anterior, um hitch raro que rodasse 2+ ticks no
+             * mesmo frame poderia repetir ou perder um som. Lock/line
+             * clear/quad são mutuamente exclusivos — só o mais "forte" dos
+             * três toca, na ordem quad > line clear > lock plano. */
+            if (game.fx.piece_locked && !fx_before.piece_locked) {
+                if (game.fx.quad)
+                    audio_play_sfx(SFX_QUAD);
+                else if (game.clear.count > 0)
+                    audio_play_sfx(SFX_LINE_CLEAR);
+                else
+                    audio_play_sfx(SFX_LOCK);
+            }
+            if (game.fx.moved && !fx_before.moved)
+                audio_play_sfx(SFX_MOVE);
+            if (game.fx.rotated && !fx_before.rotated)
+                audio_play_sfx(SFX_ROTATE);
+            if (game.fx.hold_used && !fx_before.hold_used)
+                audio_play_sfx(SFX_HOLD);
+            if (game.fx.level_up && !fx_before.level_up)
+                audio_play_sfx(SFX_LEVEL_UP);
+            if (game.fx.game_over_entered && !fx_before.game_over_entered)
+                audio_play_sfx(SFX_GAME_OVER);
 
             /* Consumiu — limpa as bordas de 1 tick (pressed/released/etc).
              * held[] fica intacto (é estado contínuo). Sem isso, um toque
@@ -207,6 +250,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    audio_shutdown();
     render_shutdown(renderer);
     SDL_Quit();
     return 0;

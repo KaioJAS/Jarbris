@@ -58,6 +58,13 @@
 #define JB_SHAKE_QUAD_PX 6.0
 #define JB_SHAKE_LEVEL_UP_PX 3.0
 
+/* Áudio (E12 T12.7). Faixa 0..128 — o mesmo MIX_MAX_VOLUME nativo do
+ * SDL2_mixer, mas config.h/storage.h não podem depender de SDL, daí o
+ * número literal em vez de MIX_MAX_VOLUME. */
+#define JB_VOLUME_MAX 128
+#define JB_DEFAULT_SFX_VOLUME 96
+#define JB_DEFAULT_MUSIC_VOLUME 80
+
 /* Cores estruturais. A paleta das 7 peças vive em render_piece_color (E03). */
 #define JB_WINDOW_BG_R 18
 #define JB_WINDOW_BG_G 18

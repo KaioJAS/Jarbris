@@ -155,6 +155,7 @@ static bool try_shift(Game *g, int dcol) {
         return false;
     g->active = cand;
     on_successful_move(g);
+    g->fx.moved = true; /* T12.7 SFX — só shift lateral, não rotação (ver on_successful_move) */
     return true;
 }
 
@@ -380,14 +381,18 @@ static void game_play_step(Game *g, const InputState *in) {
     if (in->pressed[ACT_ROT_180]) {
         g->last_rot_from = g->active.rot;
         g->last_rot_to = (Rotation)(((int)g->active.rot + 2) % 4);
-        if (try_rotate_180(g))
+        if (try_rotate_180(g)) {
             on_successful_move(g);
+            g->fx.rotated = true; /* T12.7 SFX */
+        }
     } else if (in->pressed[ACT_ROT_CW] || in->pressed[ACT_ROT_CCW]) {
         RotationDir dir = in->pressed[ACT_ROT_CW] ? ROTATE_CW : ROTATE_CCW;
         g->last_rot_from = g->active.rot;
         g->last_rot_to = (Rotation)(((int)g->active.rot + (dir == ROTATE_CW ? 1 : 3)) % 4);
-        if (srs_try_rotate(&g->board, &g->active, dir, &g->last_kick_index))
+        if (srs_try_rotate(&g->board, &g->active, dir, &g->last_kick_index)) {
             on_successful_move(g);
+            g->fx.rotated = true; /* T12.7 SFX */
+        }
     }
 
     /* 3. Gravidade acumulada. `while` (não `if`): em nível alto o delay fica

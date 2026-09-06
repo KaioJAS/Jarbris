@@ -88,6 +88,9 @@ typedef struct {
  * Quem limpa é main.c, UMA vez por `render_frame` de verdade consumido —
  * nunca dentro do laço de ticks. */
 typedef struct {
+    bool moved;   /* T12.7 SFX: movimento lateral bem-sucedido (1 por captura/passo do ARR) */
+    bool rotated; /* T12.7 SFX: rotação bem-sucedida (CW/CCW/180)                            */
+
     bool piece_locked;      /* flash + squash (80ms)                  */
     bool hard_drop;         /* rastro + shake leve (120ms)             */
     bool quad;              /* flash forte + shake + partículas (450ms) */

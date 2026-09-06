@@ -15,8 +15,7 @@ endif()
 # Se num ambiente antigo o alvo não aparecer: find_package(SDL2 REQUIRED CONFIG)
 find_package(SDL2 REQUIRED)
 find_package(SDL2_ttf REQUIRED) # HUD (E08)
-# SDL2_mixer entra na E12 (áudio):
-#   find_package(SDL2_mixer REQUIRED) -> target_link_libraries(jarbris ... SDL2_mixer::SDL2_mixer)
+find_package(SDL2_mixer REQUIRED) # áudio (E12 T12.7)
 
 # Lógica pura, sem SDL — usada pelo jogo e pelos testes.
 add_library(jarbris_core STATIC
@@ -43,8 +42,10 @@ add_executable(jarbris
   src/platform/render.c
   src/platform/input.c
   src/platform/anim.c
+  src/platform/audio.c
 )
-target_link_libraries(jarbris PRIVATE jarbris_core jarbris_storage SDL2::SDL2 SDL2_ttf::SDL2_ttf)
+target_link_libraries(jarbris PRIVATE jarbris_core jarbris_storage SDL2::SDL2 SDL2_ttf::SDL2_ttf
+                               SDL2_mixer::SDL2_mixer)
 
 enable_testing()
 add_subdirectory(tests)

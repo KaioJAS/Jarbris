@@ -33,6 +33,8 @@ typedef struct {
     int das_frames;
     int arr_frames;
     int keymap[ACT_COUNT][JB_KEYMAP_SLOTS];
+    int sfx_volume;   /* 0..JB_VOLUME_MAX (E12 T12.7/A12.8) */
+    int music_volume; /* 0..JB_VOLUME_MAX                    */
 } Settings;
 
 /* Preenche `out` com até `max` recordes (ordem decrescente de score) e

@@ -158,6 +158,8 @@ bool storage_load_settings(Settings *out) {
     *out = (Settings){0};
     out->das_frames = JB_DAS_FRAMES;
     out->arr_frames = JB_ARR_FRAMES;
+    out->sfx_volume = JB_DEFAULT_SFX_VOLUME;
+    out->music_volume = JB_DEFAULT_MUSIC_VOLUME;
     /* keymap fica zerado (SDL_SCANCODE_UNKNOWN em todo slot) até uma linha
      * do arquivo preencher uma ação — quem lê (input.c) trata "todo slot
      * zero" como "sem override, usa o mapa padrão embutido". storage.c de
@@ -190,6 +192,10 @@ bool storage_load_settings(Settings *out) {
             out->das_frames = atoi(value);
         } else if (strcmp(key, "arr_frames") == 0) {
             out->arr_frames = atoi(value);
+        } else if (strcmp(key, "sfx_volume") == 0) {
+            out->sfx_volume = atoi(value);
+        } else if (strcmp(key, "music_volume") == 0) {
+            out->music_volume = atoi(value);
         } else if (strncmp(key, "key.", 4) == 0) {
             const char *action_name = key + 4;
             for (int a = 0; a < ACT_COUNT; ++a) {
@@ -213,6 +219,10 @@ bool storage_load_settings(Settings *out) {
         out->das_frames = JB_DAS_FRAMES;
     if (out->arr_frames < JB_ARR_FRAMES_MIN || out->arr_frames > JB_ARR_FRAMES_MAX)
         out->arr_frames = JB_ARR_FRAMES;
+    if (out->sfx_volume < 0 || out->sfx_volume > JB_VOLUME_MAX)
+        out->sfx_volume = JB_DEFAULT_SFX_VOLUME;
+    if (out->music_volume < 0 || out->music_volume > JB_VOLUME_MAX)
+        out->music_volume = JB_DEFAULT_MUSIC_VOLUME;
 
     return true;
 }
@@ -233,6 +243,8 @@ bool storage_save_settings(const Settings *s) {
 
     fprintf(f, "das_frames=%d\n", s->das_frames);
     fprintf(f, "arr_frames=%d\n", s->arr_frames);
+    fprintf(f, "sfx_volume=%d\n", s->sfx_volume);
+    fprintf(f, "music_volume=%d\n", s->music_volume);
     for (int a = 0; a < ACT_COUNT; ++a)
         fprintf(f, "key.%s=%d,%d,%d\n", kActionNames[a], s->keymap[a][0], s->keymap[a][1],
                 s->keymap[a][2]);

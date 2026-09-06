@@ -108,6 +108,8 @@ int main(void) {
         s.keymap[ACT_LEFT][0] = 80;
         s.keymap[ACT_HOLD][0] = 6;
         s.keymap[ACT_HOLD][1] = 225;
+        s.sfx_volume = 64;
+        s.music_volume = 40;
         CHECK(storage_save_settings(&s), "T10 save settings retorna true");
 
         Settings loaded = {0};
@@ -117,6 +119,8 @@ int main(void) {
         CHECK(loaded.keymap[ACT_LEFT][0] == 80, "T10 remapeamento de ACT_LEFT idêntico");
         CHECK(loaded.keymap[ACT_HOLD][0] == 6 && loaded.keymap[ACT_HOLD][1] == 225,
               "T10 remapeamento de ACT_HOLD (2 scancodes) idêntico");
+        CHECK(loaded.sfx_volume == 64 && loaded.music_volume == 40,
+              "E12 T12.7/A12.8: volumes de SFX/música idênticos após round-trip");
     }
 
     /* Settings corrompidos: valores fora da faixa caem no default — mesmo
@@ -130,6 +134,8 @@ int main(void) {
             fputs("das_frames=9999\n", f);
             fputs("linha sem sinal de igual\n", f);
             fputs("arr_frames=-5\n", f);
+            fputs("sfx_volume=99999\n", f);
+            fputs("music_volume=-3\n", f);
             fclose(f);
         }
         Settings loaded = {0};
@@ -137,6 +143,10 @@ int main(void) {
         CHECK(ok, "load settings corrompido não retorna erro");
         CHECK(loaded.das_frames == JB_DAS_FRAMES, "das_frames fora da faixa cai no default");
         CHECK(loaded.arr_frames == JB_ARR_FRAMES, "arr_frames fora da faixa cai no default");
+        CHECK(loaded.sfx_volume == JB_DEFAULT_SFX_VOLUME,
+              "E12 T12.7: sfx_volume fora da faixa cai no default");
+        CHECK(loaded.music_volume == JB_DEFAULT_MUSIC_VOLUME,
+              "E12 T12.7: music_volume fora da faixa cai no default");
     }
 
     if (fails == 0)

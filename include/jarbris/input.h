@@ -36,17 +36,33 @@ typedef struct InputState {
     bool released[ACT_COUNT]; /* borda de descida neste tick                */
 
     bool quit;                 /* janela fechada / SIGTERM / SIGINT               */
-    bool confirm_pressed;      /* Enter — MENU -> PLAYING (menu de verdade é E11) */
+    bool confirm_pressed;      /* Enter — ativa o item selecionado no menu        */
     bool toggle_debug_pressed; /* F3 — overlay de debug                           */
     int debug_fill;            /* teclas 1..7 => 0..6; -1 se nenhuma               */
+
+    /* E11 T11.6: scancode BRUTO de qualquer tecla nova pressionada neste
+     * poll (-1 se nenhuma) — não passa pelo mapa de Action. Só a tela de
+     * Controles usa isso, pra capturar uma tecla ainda não vinculada a
+     * nada durante o remapeamento (held/pressed/released[] só cobrem
+     * teclas já mapeadas, então não servem pra esse propósito). */
+    int last_scancode_pressed;
 } InputState;
 
 void input_init(InputState *in);
 
-/* Consome a fila de eventos SDL e atualiza *in. held/pressed/released (e os
- * *_pressed avulsos) valem só para o poll atual: são recomputados do zero em
- * cada chamada, por diff contra o estado físico do teclado no poll anterior. */
+/* Consome a fila de eventos SDL e atualiza *in. `held` é sempre a leitura
+ * física mais recente; `pressed`/`released` (e os *_pressed avulsos)
+ * ACUMULAM (OR) entre polls — várias chamadas podem acontecer entre dois
+ * ticks de game_update (render mais rápido que os 60Hz da simulação), e
+ * zerar a cada poll perderia um toque rápido ainda não consumido. Quem
+ * limpa essas bordas é input_end_tick, não input_poll. */
 void input_poll(InputState *in);
+
+/* Zera as bordas de 1 tick (pressed/released/confirm_pressed/
+ * toggle_debug_pressed/debug_fill/last_scancode_pressed) depois que um
+ * game_update() as consumiu de verdade. Chamar exatamente uma vez por tick
+ * de simulação que rodou — nunca por frame de render. */
+void input_end_tick(InputState *in);
 
 /* Remapeamento (E11 T11.6). `keymap` usa a mesma convenção de
  * `Settings.keymap` em storage.h: scancode como `int` puro (0 = slot

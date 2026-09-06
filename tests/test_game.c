@@ -22,6 +22,7 @@ static int fails = 0;
 static InputState none(void) {
     InputState in = {0};
     in.debug_fill = -1;
+    in.last_scancode_pressed = -1;
     return in;
 }
 
@@ -432,6 +433,116 @@ int main(void) {
         CHECK(g.active.rot == ROT_2, "A10.x rotação 180° em campo aberto chega em rot+2");
         CHECK(g.active.row == 10 && g.active.col == 4,
               "rotação 180° em campo aberto não translada (kick 0,0 nas duas rotações)");
+    }
+
+    /* --- E11 T11.7: navegação do menu principal --- */
+    {
+        game_init(&g, 70);
+        CHECK(g.menu_screen == MENU_MAIN && g.menu_selection == MENU_ITEM_PLAY,
+              "menu começa em MENU_MAIN, item PLAY selecionado");
+
+        InputState down = none();
+        down.pressed[ACT_SOFT_DROP] = true;
+        game_update(&g, &down, 1.0 / 60.0);
+        CHECK(g.menu_selection == MENU_ITEM_LEVEL, "Down move a seleção pro próximo item");
+
+        InputState up = none();
+        up.pressed[ACT_ROT_CW] = true;
+        game_update(&g, &up, 1.0 / 60.0);
+        CHECK(g.menu_selection == MENU_ITEM_PLAY, "Up volta pro item anterior");
+        game_update(&g, &up, 1.0 / 60.0);
+        CHECK(g.menu_selection == MENU_ITEM_QUIT, "Up no primeiro item dá a volta pro último");
+    }
+
+    /* --- E11 T11.8: nível inicial ajustável no menu, com clamp --- */
+    {
+        game_init(&g, 71);
+        InputState down = none();
+        down.pressed[ACT_SOFT_DROP] = true;
+        game_update(&g, &down, 1.0 / 60.0);
+        CHECK(g.menu_selection == MENU_ITEM_LEVEL, "pré-condição: item LEVEL selecionado");
+        CHECK(g.start_level == JB_LEVEL_MIN, "start_level começa em JB_LEVEL_MIN");
+
+        InputState left = none();
+        left.pressed[ACT_LEFT] = true;
+        game_update(&g, &left, 1.0 / 60.0);
+        CHECK(g.start_level == JB_LEVEL_MIN, "Left não desce abaixo de JB_LEVEL_MIN");
+
+        InputState right = none();
+        right.pressed[ACT_RIGHT] = true;
+        for (int i = 0; i < JB_LEVEL_MAX + 5; ++i) /* passa do teto de propósito */
+            game_update(&g, &right, 1.0 / 60.0);
+        CHECK(g.start_level == JB_LEVEL_MAX, "Right satura em JB_LEVEL_MAX, não passa");
+    }
+
+    /* --- E11 T11.6: entrar em Controles e capturar um remapeamento --- */
+    {
+        game_init(&g, 72);
+        g.menu_selection = MENU_ITEM_CONTROLS;
+        InputState confirm = none();
+        confirm.confirm_pressed = true;
+        game_update(&g, &confirm, 1.0 / 60.0);
+        CHECK(g.menu_screen == MENU_CONTROLS, "Enter em CONTROLS entra na tela de controles");
+        CHECK(g.menu_controls_index == ACT_LEFT, "controles abre com o 1º Action (ACT_LEFT)");
+
+        InputState down = none();
+        down.pressed[ACT_SOFT_DROP] = true;
+        game_update(&g, &down, 1.0 / 60.0);
+        CHECK(g.menu_controls_index == ACT_RIGHT, "Down navega pra próxima Action");
+
+        InputState confirm2 = none();
+        confirm2.confirm_pressed = true;
+        game_update(&g, &confirm2, 1.0 / 60.0);
+        CHECK(g.remap_waiting_key, "Enter entra em modo de captura pra essa Action");
+
+        InputState key = none();
+        key.last_scancode_pressed = 4; /* SDL_SCANCODE_A, sem depender de SDL aqui */
+        game_update(&g, &key, 1.0 / 60.0);
+        CHECK(!g.remap_waiting_key, "captura consome o modo de espera");
+        CHECK(g.pending_remap.pending && g.pending_remap.action == ACT_RIGHT &&
+                  g.pending_remap.scancode == 4,
+              "A11.9 pending_remap registra a Action e o scancode capturados");
+    }
+
+    /* --- E11 T11.6: Esc durante a captura cancela, não vira o novo bind --- */
+    {
+        game_init(&g, 73);
+        g.menu_screen = MENU_CONTROLS;
+        g.menu_controls_index = ACT_HOLD;
+        InputState confirm = none();
+        confirm.confirm_pressed = true;
+        game_update(&g, &confirm, 1.0 / 60.0);
+        CHECK(g.remap_waiting_key, "pré-condição: aguardando tecla");
+
+        InputState esc = none();
+        esc.pressed[ACT_PAUSE] = true;
+        esc.last_scancode_pressed =
+            41; /* SDL_SCANCODE_ESCAPE — chega junto do pressed[ACT_PAUSE] */
+        game_update(&g, &esc, 1.0 / 60.0);
+        CHECK(!g.remap_waiting_key, "Esc sai do modo de captura");
+        CHECK(!g.pending_remap.pending, "Esc NÃO gera um remapeamento pra Escape");
+    }
+
+    /* --- E11 T11.7: Recordes e Sair --- */
+    {
+        game_init(&g, 74);
+        g.menu_selection = MENU_ITEM_RECORDS;
+        InputState confirm = none();
+        confirm.confirm_pressed = true;
+        game_update(&g, &confirm, 1.0 / 60.0);
+        CHECK(g.menu_screen == MENU_RECORDS, "Enter em RECORDS entra na tela de recordes");
+
+        InputState esc = none();
+        esc.pressed[ACT_PAUSE] = true;
+        game_update(&g, &esc, 1.0 / 60.0);
+        CHECK(g.menu_screen == MENU_MAIN, "Esc em RECORDS volta pro menu principal");
+
+        game_init(&g, 75);
+        g.menu_selection = MENU_ITEM_QUIT;
+        InputState confirm2 = none();
+        confirm2.confirm_pressed = true;
+        game_update(&g, &confirm2, 1.0 / 60.0);
+        CHECK(g.menu_quit_requested, "Enter em QUIT sinaliza menu_quit_requested pro main.c");
     }
 
     if (fails == 0)

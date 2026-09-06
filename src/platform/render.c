@@ -8,6 +8,7 @@
 
 #include "jarbris/config.h"
 #include "jarbris/piece.h"
+#include "jarbris/storage.h"
 
 /* -------------------------------------------------------------------------- */
 /* Fonte de debug 5x7, embutida — original, sem dependência de SDL2_ttf (que   */
@@ -526,22 +527,138 @@ static int ttf_draw_centered(Renderer *r, TTF_Font *font, const char *text, int 
     return ttf_draw(r, font, text, x, y, color);
 }
 
-/* Sem isso a tela inicial mostrava só a palavra "MENU" crua sobre o campo
- * vazio, sem indicar como começar — overlay centralizado no campo com o
- * call-to-action e um lembrete rápido dos controles. Só `font_label` (15pt):
- * o campo tem 320px, e "PRESS ENTER TO START" já quase enche isso — no
- * `font_score` (26pt) transbordava a janela pela esquerda. */
-static void draw_menu_overlay(Renderer *r) {
-    const int fw = JB_COLS * JB_CELL_PX;
+/* E11 T11.7: menu principal navegável — 5 itens (docs/00 §11), item
+ * selecionado com "> " na frente e cor cheia; os outros ficam esmaecidos.
+ * Sem isso a tela inicial só mostrava "PRESS ENTER TO START" cru, sem
+ * acesso a nível inicial, controles ou recordes (E09/pré-E11). */
+static void draw_menu_main(Renderer *r, const Game *g) {
     const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
-    const int cx = fw / 2;
-    const SDL_Color prompt_c = {225, 228, 235, 255};
+    const SDL_Color normal_c = {140, 148, 168, 255};
+    const SDL_Color selected_c = {255, 255, 255, 255};
     const SDL_Color hint_c = {110, 118, 138, 255};
+    const int x = 40;
+    const int row_h = 34;
 
-    int y = fh / 2 - 30;
-    y += ttf_draw_centered(r, r->font_label, "PRESS ENTER TO START", cx, y, prompt_c) + 14;
-    y += ttf_draw_centered(r, r->font_label, "ARROWS MOVE   X/Z ROTATE", cx, y, hint_c) + 4;
-    ttf_draw_centered(r, r->font_label, "DOWN SOFT DROP", cx, y, hint_c);
+    static const char *const labels[MENU_ITEM_COUNT] = {
+        "PLAY", "START LEVEL", "CONTROLS", "RECORDS", "QUIT",
+    };
+
+    int y = fh / 2 - (MENU_ITEM_COUNT * row_h) / 2 - 20;
+    for (int i = 0; i < MENU_ITEM_COUNT; ++i) {
+        bool sel = (i == g->menu_selection);
+        char buf[48];
+        if (i == MENU_ITEM_LEVEL)
+            snprintf(buf, sizeof(buf), "%s%s   < %d >", sel ? "> " : "  ", labels[i],
+                     g->start_level);
+        else
+            snprintf(buf, sizeof(buf), "%s%s", sel ? "> " : "  ", labels[i]);
+        ttf_draw(r, r->font_label, buf, x, y + i * row_h, sel ? selected_c : normal_c);
+    }
+
+    ttf_draw(r, r->font_label, "ENTER SELECT   ARROWS ADJUST LEVEL", x, fh - 30, hint_c);
+}
+
+/* E11 T11.6: tela de Controles — navega com o mesmo Up/Down do menu
+ * principal, Enter entra em modo "captura" (mostra PRESS A KEY... na linha
+ * selecionada) até a próxima tecla física chegar via
+ * `in->last_scancode_pressed` (game.c registra a intenção em
+ * g->pending_remap; quem aplica de fato é main.c — ver PendingRemap). */
+static void draw_menu_controls(Renderer *r, const Game *g) {
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
+    const SDL_Color title_c = {150, 165, 200, 255};
+    const SDL_Color normal_c = {140, 148, 168, 255};
+    const SDL_Color selected_c = {255, 255, 255, 255};
+    const SDL_Color waiting_c = {230, 200, 100, 255};
+    const SDL_Color hint_c = {110, 118, 138, 255};
+    const int x = 16;
+    const int row_h = 24;
+
+    static const char *const action_labels[ACT_COUNT] = {
+        "MOVE LEFT",  "MOVE RIGHT", "SOFT DROP", "HARD DROP", "ROTATE CW",
+        "ROTATE CCW", "ROTATE 180", "HOLD",      "PAUSE",     "RESTART",
+    };
+
+    int keymap[ACT_COUNT][JB_KEYMAP_SLOTS];
+    input_get_keymap(keymap);
+
+    int y = 16;
+    y += ttf_draw(r, r->font_label, "CONTROLS", x, y, title_c) + 20;
+
+    for (int a = 0; a < ACT_COUNT; ++a) {
+        bool sel = (a == g->menu_controls_index);
+        bool waiting = sel && g->remap_waiting_key;
+
+        char keyname[64] = "";
+        for (int k = 0; k < JB_KEYMAP_SLOTS; ++k) {
+            if (keymap[a][k] == 0)
+                continue;
+            const char *name = SDL_GetScancodeName((SDL_Scancode)keymap[a][k]);
+            if (!name || !*name)
+                continue;
+            if (*keyname)
+                strncat(keyname, " / ", sizeof(keyname) - strlen(keyname) - 1);
+            strncat(keyname, name, sizeof(keyname) - strlen(keyname) - 1);
+        }
+        if (!*keyname)
+            snprintf(keyname, sizeof(keyname), "-");
+
+        char line[96];
+        if (waiting)
+            snprintf(line, sizeof(line), "> %s: PRESS A KEY...", action_labels[a]);
+        else
+            snprintf(line, sizeof(line), "%s%s: %s", sel ? "> " : "  ", action_labels[a], keyname);
+
+        SDL_Color c = waiting ? waiting_c : (sel ? selected_c : normal_c);
+        ttf_draw(r, r->font_label, line, x, y + a * row_h, c);
+    }
+
+    ttf_draw(r, r->font_label, "ENTER REBIND   ESC BACK/CANCEL", x, fh - 30, hint_c);
+}
+
+/* E11 T11.7: tela de Recordes — top 10 de scores.dat via storage.c. Lida a
+ * cada frame que a tela fica aberta; é leitura de um arquivo de <=10 linhas,
+ * não pesa o suficiente pra justificar cache. */
+static void draw_menu_records(Renderer *r) {
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
+    const SDL_Color title_c = {150, 165, 200, 255};
+    const SDL_Color text_c = {190, 196, 212, 255};
+    const SDL_Color empty_c = {110, 118, 138, 255};
+    const int x = 16;
+    const int row_h = 26;
+
+    HighScore scores[JB_MAX_SCORES];
+    int count = 0;
+    storage_load_scores(scores, JB_MAX_SCORES, &count);
+
+    int y = 16;
+    y += ttf_draw(r, r->font_label, "RECORDS", x, y, title_c) + 20;
+
+    if (count == 0) {
+        ttf_draw(r, r->font_label, "NO RECORDS YET", x, y, empty_c);
+    } else {
+        for (int i = 0; i < count; ++i) {
+            char line[96];
+            snprintf(line, sizeof(line), "%2d. %-10s %6d  LV%-2d  %s", i + 1, scores[i].name,
+                     scores[i].score, scores[i].level, scores[i].date);
+            ttf_draw(r, r->font_label, line, x, y + i * row_h, text_c);
+        }
+    }
+
+    ttf_draw(r, r->font_label, "ESC BACK", x, fh - 30, text_c);
+}
+
+static void draw_menu_screens(Renderer *r, const Game *g) {
+    switch (g->menu_screen) {
+    case MENU_MAIN:
+        draw_menu_main(r, g);
+        break;
+    case MENU_CONTROLS:
+        draw_menu_controls(r, g);
+        break;
+    case MENU_RECORDS:
+        draw_menu_records(r);
+        break;
+    }
 }
 
 /* E11 T11.5/A11.6: pausa esconde o campo por completo (não só congela a
@@ -739,7 +856,7 @@ void render_frame(Renderer *r, const Game *g, double alpha) {
     } else {
         draw_field(r, &g->board);
         if (g->state == STATE_MENU)
-            draw_menu_overlay(r);
+            draw_menu_screens(r, g);
         if (g->has_active) {
             draw_ghost_piece(r, &g->board, &g->active);
             draw_active_piece(r, &g->active);

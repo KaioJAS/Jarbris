@@ -46,6 +46,21 @@ void game_init(Game *g, uint64_t seed) {
     g->countdown_timer = 0.0;
     g->topout_reason = TOPOUT_NONE;
     g->play_elapsed = 0.0;
+
+    g->menu_screen = MENU_MAIN;
+    g->menu_selection = MENU_ITEM_PLAY;
+    g->menu_controls_index = 0;
+    g->remap_waiting_key = false;
+    g->pending_remap = (PendingRemap){0};
+    g->menu_quit_requested = false;
+}
+
+/* Volta pro menu sempre na tela principal — sem isso, sair de uma partida
+ * (game over -> Esc) podia devolver o jogador direto pra tela de Controles
+ * ou Recordes se fosse lá que ele estivesse antes de jogar. */
+static void enter_menu(Game *g) {
+    g->state = STATE_MENU;
+    g->menu_screen = MENU_MAIN;
 }
 
 /* Game over (E11 T11.3). `has_active` cai pra false (não há mais peça em
@@ -453,7 +468,98 @@ static void game_over_step(Game *g, const InputState *in) {
     if (in->pressed[ACT_RESTART])
         start_new_game(g);
     else if (in->pressed[ACT_PAUSE])
-        g->state = STATE_MENU;
+        enter_menu(g);
+}
+
+/* E11 T11.7: navegação de MENU_MAIN. Reaproveita Action já existentes em vez
+ * de inventar ACT_UP/ACT_DOWN só pro menu — ACT_ROT_CW (Up/X) e
+ * ACT_SOFT_DROP (Down) não têm efeito nenhum fora de STATE_PLAYING mesmo,
+ * então usá-los aqui não conflita com o jogo. */
+static void game_menu_main_step(Game *g, const InputState *in) {
+    if (in->pressed[ACT_ROT_CW])
+        g->menu_selection = (g->menu_selection - 1 + MENU_ITEM_COUNT) % MENU_ITEM_COUNT;
+    if (in->pressed[ACT_SOFT_DROP])
+        g->menu_selection = (g->menu_selection + 1) % MENU_ITEM_COUNT;
+
+    if (g->menu_selection == MENU_ITEM_LEVEL) {
+        if (in->pressed[ACT_LEFT] && g->start_level > JB_LEVEL_MIN)
+            g->start_level--;
+        if (in->pressed[ACT_RIGHT] && g->start_level < JB_LEVEL_MAX)
+            g->start_level++;
+    }
+
+    if (!in->confirm_pressed)
+        return;
+    switch ((MenuItem)g->menu_selection) {
+    case MENU_ITEM_PLAY:
+        start_new_game(g);
+        break;
+    case MENU_ITEM_LEVEL:
+        break; /* Enter não faz nada aqui — quem ajusta é Left/Right */
+    case MENU_ITEM_CONTROLS:
+        g->menu_screen = MENU_CONTROLS;
+        g->menu_controls_index = 0;
+        break;
+    case MENU_ITEM_RECORDS:
+        g->menu_screen = MENU_RECORDS;
+        break;
+    case MENU_ITEM_QUIT:
+        g->menu_quit_requested = true;
+        break;
+    case MENU_ITEM_COUNT:
+        break;
+    }
+}
+
+/* E11 T11.6: navegação + captura de remapeamento em MENU_CONTROLS.
+ * game.c só registra a intenção em g->pending_remap — main.c aplica de
+ * verdade (ver game.h, PendingRemap). */
+static void game_menu_controls_step(Game *g, const InputState *in) {
+    if (g->remap_waiting_key) {
+        if (in->pressed[ACT_PAUSE]) { /* Esc cancela a captura — checado ANTES do
+                                       * scancode bruto, senão o próprio Esc
+                                       * viraria o novo bind em vez de cancelar. */
+            g->remap_waiting_key = false;
+            return;
+        }
+        if (in->last_scancode_pressed >= 0) {
+            g->pending_remap.pending = true;
+            g->pending_remap.action = (Action)g->menu_controls_index;
+            g->pending_remap.scancode = in->last_scancode_pressed;
+            g->remap_waiting_key = false;
+        }
+        return;
+    }
+
+    if (in->pressed[ACT_PAUSE]) {
+        g->menu_screen = MENU_MAIN;
+        return;
+    }
+    if (in->pressed[ACT_ROT_CW])
+        g->menu_controls_index = (g->menu_controls_index - 1 + ACT_COUNT) % ACT_COUNT;
+    if (in->pressed[ACT_SOFT_DROP])
+        g->menu_controls_index = (g->menu_controls_index + 1) % ACT_COUNT;
+    if (in->confirm_pressed)
+        g->remap_waiting_key = true;
+}
+
+static void game_menu_records_step(Game *g, const InputState *in) {
+    if (in->pressed[ACT_PAUSE])
+        g->menu_screen = MENU_MAIN;
+}
+
+static void game_menu_step(Game *g, const InputState *in) {
+    switch (g->menu_screen) {
+    case MENU_MAIN:
+        game_menu_main_step(g, in);
+        break;
+    case MENU_CONTROLS:
+        game_menu_controls_step(g, in);
+        break;
+    case MENU_RECORDS:
+        game_menu_records_step(g, in);
+        break;
+    }
 }
 
 void game_update(Game *g, const InputState *in, double dt) {
@@ -468,8 +574,7 @@ void game_update(Game *g, const InputState *in, double dt) {
 
     switch (g->state) {
     case STATE_MENU:
-        if (in->confirm_pressed)
-            start_new_game(g);
+        game_menu_step(g, in);
         break;
 
     case STATE_COUNTDOWN:

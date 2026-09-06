@@ -22,6 +22,7 @@ static int fails = 0;
 static InputState none(void) {
     InputState in = {0};
     in.debug_fill = -1;
+    in.last_scancode_pressed = -1;
     return in;
 }
 

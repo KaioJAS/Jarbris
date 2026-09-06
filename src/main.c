@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
         frames++;
 
         input_poll(&input);
-        if (input.quit)
+        if (input.quit || game.menu_quit_requested) /* Esc/janela ou "QUIT" no menu (T11.7) */
             running = false;
         if (input.toggle_debug_pressed) {
             debug_overlay = !debug_overlay;
@@ -137,12 +137,21 @@ int main(int argc, char **argv) {
             game_update(&game, &input, JB_FIXED_DT);
             accumulator -= JB_FIXED_DT;
 
+            /* Consumiu — limpa as bordas de 1 tick (pressed/released/etc).
+             * held[] fica intacto (é estado contínuo). Sem isso, um toque
+             * rápido podia ser "recontado" no próximo tick, ou (o problema
+             * oposto, mais sério) input_poll de um frame de render mais
+             * rápido que os 60Hz da simulação sobrescrevia um toque ainda
+             * não consumido antes de chegar aqui — ver comentário em
+             * input_poll/input_end_tick (input.c). */
+            input_end_tick(&input);
+
             /* E11 T11.4/A11.7: salva o score assim que entra em GAME_OVER
              * (borda de subida no state, não a cada tick parado nele — senão
-             * duplicaria a entrada no top 10 a cada frame). Nome fixo por
-             * enquanto: a tela de entrada de nome é da UI de menu (E11 parte
-             * 3), ainda não construída; salvar já funciona e é o que faz
-             * A11.7 valer de verdade num run real. */
+             * duplicaria a entrada no top 10 a cada frame). Nome fixo
+             * "PLAYER" por enquanto — uma tela de entrada de nome por
+             * caractere é um pedaço de UI à parte, fora do escopo desta
+             * etapa; mesmo assim já valida A11.7 de ponta a ponta. */
             if (game.state == STATE_GAME_OVER && prev_state != STATE_GAME_OVER) {
                 HighScore hs = {0};
                 snprintf(hs.name, sizeof(hs.name), "PLAYER");
@@ -155,6 +164,29 @@ int main(int argc, char **argv) {
                 strftime(hs.date, sizeof(hs.date), "%Y-%m-%d", &tm_now);
                 storage_save_score(&hs);
             }
+
+            /* E11 T11.6: remapeamento concluído na tela de Controles.
+             * game.c só registrou a intenção (g.pending_remap) — aqui é
+             * onde ela vira efeito de verdade: aplica no mapa de teclas em
+             * uso (input_set_keymap) e persiste (storage_save_settings),
+             * lendo o keymap JÁ atualizado de volta pra não perder nenhum
+             * outro remapeamento feito antes nesta mesma sessão. */
+            if (game.pending_remap.pending) {
+                int keymap[ACT_COUNT][JB_KEYMAP_SLOTS];
+                input_get_keymap(keymap);
+                keymap[game.pending_remap.action][0] = game.pending_remap.scancode;
+                input_set_keymap(keymap);
+
+                settings.das_frames = game.shift.das_frames;
+                settings.arr_frames = game.shift.arr_frames;
+                for (int a = 0; a < ACT_COUNT; ++a)
+                    for (int k = 0; k < JB_KEYMAP_SLOTS; ++k)
+                        settings.keymap[a][k] = keymap[a][k];
+                storage_save_settings(&settings);
+
+                game.pending_remap.pending = false;
+            }
+
             prev_state = game.state;
         }
 

@@ -25,15 +25,23 @@ static bool prev_held[ACT_COUNT]; /* estado físico do poll anterior, pra borda 
 void input_init(InputState *in) {
     *in = (InputState){0};
     in->debug_fill = -1;
+    in->last_scancode_pressed = -1;
     for (int a = 0; a < ACT_COUNT; ++a)
         prev_held[a] = false;
 }
 
 void input_poll(InputState *in) {
-    /* Bordas avulsas valem só para este poll. `quit` é permanente uma vez setado. */
-    in->confirm_pressed = false;
-    in->toggle_debug_pressed = false;
-    in->debug_fill = -1;
+    /* NÃO zera pressed/released/confirm_pressed/debug_fill/last_scancode_pressed
+     * aqui — quem faz isso é input_end_tick, chamado pelo main.c só depois
+     * que um game_update() de verdade CONSOME o InputState. Motivo: o
+     * render loop e o passo fixo de simulação rodam em taxas diferentes; se
+     * o render (logo, input_poll) rodar mais rápido que os 60Hz do tick —
+     * comum em headless sem vsync, e possível em monitores de alta taxa de
+     * atualização mesmo COM vsync (ex. 144Hz) — vários polls acontecem
+     * entre dois ticks. Zerar a cada poll perde um toque rápido que já
+     * tinha sido capturado num poll anterior mas ainda não foi consumido.
+     * Acumulamos a borda (OR) em vez de sobrescrever — ver o loop de
+     * held/pressed/released mais abaixo. */
 
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -44,6 +52,7 @@ void input_poll(InputState *in) {
         case SDL_KEYDOWN:
             if (e.key.repeat)
                 break;
+            in->last_scancode_pressed = (int)e.key.keysym.scancode;
             switch (e.key.keysym.sym) {
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
@@ -87,10 +96,27 @@ void input_poll(InputState *in) {
                 now = true;
         }
         in->held[a] = now;
-        in->pressed[a] = now && !prev_held[a];
-        in->released[a] = !now && prev_held[a];
+        in->pressed[a] = in->pressed[a] || (now && !prev_held[a]);
+        in->released[a] = in->released[a] || (!now && prev_held[a]);
         prev_held[a] = now;
     }
+}
+
+/* Limpa as bordas de 1 tick (pressed/released por Action, confirm_pressed,
+ * toggle_debug_pressed, debug_fill, last_scancode_pressed) — chamado pelo
+ * main.c logo depois de CADA game_update() que efetivamente rodou, nunca
+ * dentro de input_poll (ver comentário lá em cima). `held[]` fica de fora
+ * de propósito: é estado contínuo, sempre a leitura mais recente do
+ * teclado, não uma borda a consumir. */
+void input_end_tick(InputState *in) {
+    for (int a = 0; a < ACT_COUNT; ++a) {
+        in->pressed[a] = false;
+        in->released[a] = false;
+    }
+    in->confirm_pressed = false;
+    in->toggle_debug_pressed = false;
+    in->debug_fill = -1;
+    in->last_scancode_pressed = -1;
 }
 
 void input_set_keymap(int keymap[ACT_COUNT][JB_KEYMAP_SLOTS]) {

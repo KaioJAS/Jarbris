@@ -50,6 +50,34 @@ typedef struct {
     int arr_frames;
 } ShiftState;
 
+/* Telas do menu principal (E11 T11.7). MENU_MAIN é a tela padrão ao entrar
+ * em STATE_MENU; Controles e Recordes são acessadas a partir dela e voltam
+ * com Esc/P (ACT_PAUSE). */
+typedef enum { MENU_MAIN, MENU_CONTROLS, MENU_RECORDS } MenuScreen;
+
+/* Itens navegáveis de MENU_MAIN, nesta ordem exata (docs/00 §11).
+ * MENU_ITEM_PLAY = 0 de propósito: um confirm_pressed isolado logo após
+ * game_init (sem navegação nenhuma) já começa o jogo — mesmo comportamento
+ * que os testes da E02 sempre assumiram, preservado sem precisar tocá-los. */
+typedef enum {
+    MENU_ITEM_PLAY,
+    MENU_ITEM_LEVEL,
+    MENU_ITEM_CONTROLS,
+    MENU_ITEM_RECORDS,
+    MENU_ITEM_QUIT,
+    MENU_ITEM_COUNT
+} MenuItem;
+
+/* Remapeamento pendente (E11 T11.6). game.c só REGISTRA a intenção — quem
+ * aplica de fato (`input_set_keymap`) e persiste (`storage_save_settings`)
+ * é o main.c, mesmo padrão já usado pro score salvo em STATE_GAME_OVER:
+ * game.c/jarbris_core não pode linkar SDL nem storage.c. */
+typedef struct {
+    bool pending;
+    Action action;
+    int scancode;
+} PendingRemap;
+
 typedef struct {
     GameState state;
     Board board;
@@ -83,6 +111,14 @@ typedef struct {
     double countdown_timer; /* segundos restantes de STATE_COUNTDOWN       */
     TopOutReason topout_reason;
     double play_elapsed; /* segundos jogados nesta partida (para a tela de game over) */
+
+    /* E11 T11.7: menu navegável. */
+    MenuScreen menu_screen;
+    int menu_selection;      /* índice em MENU_MAIN (MenuItem)          */
+    int menu_controls_index; /* índice em MENU_CONTROLS (Action)        */
+    bool remap_waiting_key;  /* MENU_CONTROLS: captando a próxima tecla */
+    PendingRemap pending_remap;
+    bool menu_quit_requested; /* MENU_ITEM_QUIT confirmado — main.c decide sair */
 } Game;
 
 void game_init(Game *g, uint64_t seed);

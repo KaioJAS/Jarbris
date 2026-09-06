@@ -6,13 +6,12 @@
 /* Camada de plataforma (SDL2_mixer, E12 T12.7). Fora de src/core/ por design
  * (docs/01 §1) — main.c é quem chama isso, nunca game.c/jarbris_core.
  *
- * Sem asset de áudio de verdade ainda (ver especificacoes-jarbris/
- * E12-plano-tecnico.md / HANDOFF.md — decisão do usuário: só a integração,
- * os arquivos entram depois). `audio_init` tenta carregar cada som de
- * `assets/sfx/<nome>.wav` e a trilha de `assets/music/theme.ogg`; se um
- * arquivo não existir, audio_play_* correspondente vira no-op silencioso —
- * nunca falha, nunca crasha por asset ausente, mesmo padrão de
- * `open_font_robust` em render.c pro HUD. */
+ * `audio_init` carrega cada som de `assets/sfx/<nome>.wav` e a trilha de
+ * `assets/music/theme.wav` — sintetizados por `tools/gen_audio.py` (síntese
+ * procedural, sem amostra de terceiros; ver assets/CREDITS.md). Se um
+ * arquivo não existir (ou for apagado), audio_play_* correspondente vira
+ * no-op silencioso — nunca falha, nunca crasha por asset ausente, mesmo
+ * padrão de `open_font_robust` em render.c pro HUD. */
 
 typedef enum {
     SFX_MOVE,

@@ -16,7 +16,10 @@ static const char *const kSfxFiles[SFX_COUNT] = {
     [SFX_QUAD] = "assets/sfx/quad.wav",         [SFX_HOLD] = "assets/sfx/hold.wav",
     [SFX_LEVEL_UP] = "assets/sfx/level_up.wav", [SFX_GAME_OVER] = "assets/sfx/game_over.wav",
 };
-#define JB_MUSIC_PATH "assets/music/theme.ogg"
+/* .wav, não .ogg: gerado por tools/gen_audio.py (síntese, sem amostra de
+ * terceiros) — não há codificador Ogg Vorbis disponível neste ambiente pra
+ * produzir um .ogg de verdade. Mix_LoadMUS lê WAV como música sem problema. */
+#define JB_MUSIC_PATH "assets/music/theme.wav"
 
 /* Mesmo esquema de 3 tentativas de open_font_robust (render.c): CWD ->
  * exe/../assets -> exe/assets. Duplicado aqui de propósito — render.c e

@@ -1,11 +1,10 @@
 # Handoff — Jarbris
 
-Estado em: **`2a6f5a1`**, fim da E12 (tweens/shake/partículas, catálogo de
-animação, SDL2_mixer sem assets, T-spin+Back-to-Back, boot screen). Tag mais
-recente ainda é **`v0.1.0`** (fim da E08) — E09 a E12 foram commitadas sem
-tag, por escolha do usuário. Ramo `main`, working tree limpo. Para quem
-pegar o projeto a partir daqui — sessão nova, outra pessoa, ou eu mesmo mais
-tarde.
+Estado em: fim da E12 + assets de áudio reais gerados por síntese (ver
+"pós-E12" abaixo). Tag mais recente ainda é **`v0.1.0`** (fim da E08) — E09 a
+E12 foram commitadas sem tag, por escolha do usuário. Ramo `main`, working
+tree limpo. Para quem pegar o projeto a partir daqui — sessão nova, outra
+pessoa, ou eu mesmo mais tarde.
 
 ## O que é
 
@@ -36,10 +35,12 @@ volta ao menu (do game over), **R** reinicia (do game over), **F3** liga o
 overlay de debug. Peças caem, empilham, completam linha (com flash/partículas/
 popup de score), sobem de nível, pontuam (com bônus de T-spin e streak de
 Back-to-Back ×1.5), mostram ghost e next queue, tremem a tela em hard
-drop/quad/level-up. Efeitos sonoros e música tocam via SDL2_mixer *se* houver
-arquivos de asset em `assets/sfx`/`assets/music` — sem eles, silencioso e sem
-erro (nenhum asset real foi incluído nesta etapa, ver "Decisões deliberadas").
-Game over detecta block out e lock out, mostra estatísticas e salva score em
+drop/quad/level-up. Efeitos sonoros e música tocam via SDL2_mixer — os 8 SFX
+(`assets/sfx/*.wav`) e a trilha (`assets/music/theme.wav`) são sintetizados
+por código (`tools/gen_audio.py`, pós-E12 — ver "Decisões deliberadas");
+se algum arquivo for apagado, o `audio_play_*` correspondente vira no-op
+silencioso, nunca crasha. Game over detecta block out e lock out, mostra
+estatísticas e salva score em
 `~/.local/share/jarbris/scores.dat` (nome fixo "PLAYER" — tela de entrada de
 nome por caractere não foi construída, ver "Próximo"). Settings (DAS/ARR +
 remapeamento de teclas, feito na tela CONTROLS) persistem em `settings.ini`
@@ -221,17 +222,19 @@ planejadas e implementadas direto na thread principal, sem subagente
 - **Nome do score é sempre "PLAYER"** — não existe tela de entrada de nome
   por caractere. `storage_save_score` já funciona de ponta a ponta (testado
   com o jogo real, não só em unit test), só falta a UI de digitar o nome.
-- **Áudio (E12 T12.7) é só a integração SDL2_mixer — sem arquivos de asset
-  reais.** Escolha explícita do usuário via pergunta direta ("Só a
-  integração SDL2_mixer, Recomendado"): não sei gerar nem baixar áudio de
-  verdade, então `audio.c`/`audio.h` implementam a API completa
-  (`init/shutdown/play_sfx/play_music/stop_music/set_*_volume`), resolvem
-  caminho em 3 tentativas (mesmo padrão de `open_font_robust`), e fazem
-  no-op silencioso quando `assets/sfx/*.wav` ou `assets/music/*.ogg` não
-  existem (é o caso agora — as pastas nem existem no repo). Se algum dia
-  o usuário fornecer arquivos reais ou pedir pra buscar, é só colocar em
-  `assets/sfx/`/`assets/music/` com os nomes que `resolve_asset_path`
-  espera (ver `audio.c`) — nenhum código muda.
+- **Áudio (E12 T12.7): a integração SDL2_mixer nasceu sem assets reais**
+  (escolha explícita do usuário na época — "Só a integração SDL2_mixer,
+  Recomendado" — porque eu não gero nem baixo áudio de verdade). **Pós-E12,
+  resolvido de outro jeito**: o usuário reportou "não ouvi nenhum som" e,
+  em vez de assets baixados de algum banco, escrevi `tools/gen_audio.py` —
+  síntese procedural (onda quadrada/triangular/senoidal com envelope, mesma
+  categoria que Bfxr/sfxr) que gera os 8 `.wav` de SFX e a trilha
+  `theme.wav` direto em código Python, sem depender de internet nem de
+  licenciar nada de terceiro. Rodar `python3 tools/gen_audio.py` de novo
+  regenera tudo (idempotente, sobrescreve). `audio.c`/`audio.h` continuam
+  com a API completa (`init/shutdown/play_sfx/play_music/stop_music/
+  set_*_volume`) e o no-op silencioso se um arquivo for apagado — só a
+  premissa "sem asset nenhum" que mudou.
 - **Valores de bônus de T-spin (`JB_SCORE_TSPIN=400`, `JB_SCORE_TSPIN_MINI=
   100`, em `config.h`) são interpretação própria, não da spec.**
   `docs/00-contexto-investigativo.md §7` só dá a tabela single/double/
@@ -267,20 +270,19 @@ campo de dado**:
   ver comentário em `render.c` perto de `shake_enabled`), mas está hardcoded
   `true` na inicialização e nada no jogo consegue virar `false`.
 - **`audio_stop_music()` existe em `audio.h`/`audio.c` mas nunca é chamada
-  em lugar nenhum.** A trilha (quando existir) toca 1x no boot em loop
-  infinito e nunca para nem troca — mesma música em MENU/PLAYING/PAUSED/
-  GAME_OVER. Não decidido se isso é intencional (jogo curto, uma trilha só
-  faz sentido) ou se faltou tocar/pausar por estado — não há assets reais
-  pra ouvir a diferença ainda, então ficou sem decisão nenhuma tomada.
-- **T-spin (T12.6) não tem SFX próprio.** `SfxId` não tem `SFX_TSPIN` — um
-  T-spin travando (com ou sem linha) sempre soa como `SFX_LOCK`/
-  `SFX_LINE_CLEAR`/`SFX_QUAD` genérico, apesar de ganhar popup de score e
-  cor diferenciados no visual. Não é bug (não há asset pra tocar mesmo), só
-  uma lacuna de design que vale lembrar quando os assets de verdade
-  entrarem — se quiser um som distinto pro T-spin, precisa de um `SfxId`
-  novo e um branch em `main.c` (hoje o branch de SFX olha só
-  `game.fx.quad`/`game.clear.count`, não `game.clear.tspin`/o branch de
-  T-spin sem linha).
+  em lugar nenhum.** A trilha (`assets/music/theme.wav`, real desde pós-E12)
+  toca 1x no boot em loop infinito e nunca para nem troca — mesma música em
+  MENU/PLAYING/PAUSED/GAME_OVER. Agora que dá pra ouvir de verdade, ainda
+  não foi decidido se isso é intencional (jogo curto, uma trilha só já basta)
+  ou se faltou tocar/pausar por estado — permanece sem decisão tomada.
+- **T-spin (T12.6) não tem SFX próprio, mesmo com assets reais agora.**
+  `SfxId` não tem `SFX_TSPIN` — um T-spin travando (com ou sem linha) sempre
+  soa como `SFX_LOCK`/`SFX_LINE_CLEAR`/`SFX_QUAD` genérico, apesar de ganhar
+  popup de score e cor diferenciados no visual. Pra dar um som distinto,
+  precisa de um `SfxId` novo (ex.: `SFX_TSPIN`), gerar o `.wav` correspondente
+  em `tools/gen_audio.py`, e um branch em `main.c` (hoje o branch de SFX olha
+  só `game.fx.quad`/`game.clear.count`, não `game.clear.tspin`/o branch de
+  T-spin sem linha em `lock_active_piece`).
 
 Nenhuma dessas quatro é um bug de funcionamento — o jogo não trava, não
 quebra teste, não diverge de nenhum termo de aceite *escrito*. São decisões

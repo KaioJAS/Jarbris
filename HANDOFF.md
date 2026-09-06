@@ -42,8 +42,11 @@ erro (nenhum asset real foi incluído nesta etapa, ver "Decisões deliberadas").
 Game over detecta block out e lock out, mostra estatísticas e salva score em
 `~/.local/share/jarbris/scores.dat` (nome fixo "PLAYER" — tela de entrada de
 nome por caractere não foi construída, ver "Próximo"). Settings (DAS/ARR +
-volumes de SFX/música + remapeamento de teclas, feito na tela CONTROLS)
-persistem em `settings.ini` na mesma pasta.
+remapeamento de teclas, feito na tela CONTROLS) persistem em `settings.ini`
+na mesma pasta — **`sfx_volume`/`music_volume` também persistem aí, mas só
+são aplicados 1x no boot; não existe UI nem tecla pra ajustá-los em jogo**
+(ver "Pontas soltas" abaixo, correção de uma afirmação errada que estava
+aqui antes).
 
 ## O que já foi entregue (E00–E12)
 
@@ -239,6 +242,53 @@ planejadas e implementadas direto na thread principal, sem subagente
 - **T12.6 (T-spin/B2B) era opcional na spec e foi implementado mesmo
   assim** — escolha do usuário ("Fazer as duas") quando perguntado se
   fazia só o obrigatório (T12.8, boot screen) ou os dois.
+
+## Pontas soltas conhecidas (auditoria pós-E12, áudio+animação)
+
+Passei o catálogo inteiro de `FxEvents`/`update_fx`/`audio.c` a limpo depois
+da E12 pra achar o que ficou plugado só "pela metade". Achado: a plumbing
+(`game.c` seta o flag → `render.c`/`audio.c` consome) está 100% completa —
+nenhum campo de `FxEvents` fica órfão, todo `draw_*`/`tween_start` é chamado.
+O que falta é **UI pro jogador controlar coisas que só existem hoje como
+campo de dado**:
+
+- **Volume de SFX/música (A12.8) não é ajustável em jogo.**
+  `Settings.sfx_volume`/`music_volume` persistem certinho em `settings.ini`
+  e são aplicados 1x no boot (`audio_set_sfx_volume`/`audio_set_music_volume`
+  em `main.c`), mas não existe tecla, item de menu nem UI nenhuma pra mudar
+  isso rodando — só editando o `.ini` na mão. A11.8 tecnicamente "passa" (os
+  volumes SÃO independentes um do outro), mas o critério provavelmente
+  pretendia dizer "ajustável pelo jogador". **Uma versão anterior deste
+  HANDOFF.md dizia errado** que isso era "feito na tela CONTROLS" — não é,
+  CONTROLS só tem remapeamento de tecla. Corrigido acima.
+- **Screen shake (A12.3) não é desativável pelo jogador**, pela mesma razão:
+  `Renderer.shake_enabled` existe, o código já respeita ele direito (o shake
+  continua decaindo em segundo plano, só o deslocamento visual é ignorado —
+  ver comentário em `render.c` perto de `shake_enabled`), mas está hardcoded
+  `true` na inicialização e nada no jogo consegue virar `false`.
+- **`audio_stop_music()` existe em `audio.h`/`audio.c` mas nunca é chamada
+  em lugar nenhum.** A trilha (quando existir) toca 1x no boot em loop
+  infinito e nunca para nem troca — mesma música em MENU/PLAYING/PAUSED/
+  GAME_OVER. Não decidido se isso é intencional (jogo curto, uma trilha só
+  faz sentido) ou se faltou tocar/pausar por estado — não há assets reais
+  pra ouvir a diferença ainda, então ficou sem decisão nenhuma tomada.
+- **T-spin (T12.6) não tem SFX próprio.** `SfxId` não tem `SFX_TSPIN` — um
+  T-spin travando (com ou sem linha) sempre soa como `SFX_LOCK`/
+  `SFX_LINE_CLEAR`/`SFX_QUAD` genérico, apesar de ganhar popup de score e
+  cor diferenciados no visual. Não é bug (não há asset pra tocar mesmo), só
+  uma lacuna de design que vale lembrar quando os assets de verdade
+  entrarem — se quiser um som distinto pro T-spin, precisa de um `SfxId`
+  novo e um branch em `main.c` (hoje o branch de SFX olha só
+  `game.fx.quad`/`game.clear.count`, não `game.clear.tspin`/o branch de
+  T-spin sem linha).
+
+Nenhuma dessas quatro é um bug de funcionamento — o jogo não trava, não
+quebra teste, não diverge de nenhum termo de aceite *escrito*. São decisões
+de escopo que nunca foram tomadas explicitamente (ao contrário das outras
+decisões desta seção, que foram). Se algum dia importar, a forma mais barata
+de resolver as duas primeiras juntas é 1-2 itens novos na tela CONTROLS
+(ex.: "SFX volume ◄►", "Music volume ◄►", "Screen shake ON/OFF") reusando
+`ACT_LEFT`/`ACT_RIGHT` do jeito que a seleção de nível inicial já faz.
 
 ## Estrutura
 

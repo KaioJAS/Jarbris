@@ -42,6 +42,7 @@ typedef enum {
 } ClearType;
 
 typedef enum {
+    STATE_BOOT, /* splash com o nome Jarbris ao abrir (E12 T12.8) */
     STATE_MENU,
     STATE_COUNTDOWN,
     STATE_PLAYING,

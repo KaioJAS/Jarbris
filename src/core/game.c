@@ -14,7 +14,8 @@ static void lock_reset(LockState *l) {
 }
 
 void game_init(Game *g, uint64_t seed) {
-    g->state = STATE_MENU;
+    g->state = STATE_BOOT; /* E12 T12.8: splash antes do menu */
+    g->boot_timer = JB_BOOT_SEC;
     board_clear(&g->board);
 
     g->seed = seed;
@@ -587,6 +588,21 @@ static void game_line_clear_step(Game *g) {
     }
 }
 
+/* E12 T12.8: splash "JARBRIS" ao abrir. Some sozinho depois de JB_BOOT_SEC,
+ * ou na hora se o jogador apertar Enter/qualquer Action mapeada — não faz
+ * sentido segurar alguém que já quer jogar. */
+static void game_boot_step(Game *g, const InputState *in) {
+    g->boot_timer -= JB_FIXED_DT;
+
+    bool skip = g->boot_timer <= 0.0 || in->confirm_pressed;
+    for (int a = 0; !skip && a < ACT_COUNT; ++a)
+        if (in->pressed[a])
+            skip = true;
+
+    if (skip)
+        enter_menu(g);
+}
+
 /* E11 T11.2: contagem regressiva antes de jogar (do menu) ou ao retomar
  * (da pausa). Input de movimento é ignorado (nem lido); só o timer conta.
  * Ao chegar a 0: se ainda não há peça ativa (início de partida), nasce uma;
@@ -719,6 +735,10 @@ void game_update(Game *g, const InputState *in, double dt) {
         g->play_elapsed += dt;
 
     switch (g->state) {
+    case STATE_BOOT:
+        game_boot_step(g, in);
+        break;
+
     case STATE_MENU:
         game_menu_step(g, in);
         break;

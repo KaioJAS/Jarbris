@@ -154,6 +154,8 @@ typedef struct {
     int level;
     int lines_total;
 
+    double boot_timer; /* E12 T12.8: segundos restantes de STATE_BOOT */
+
     /* E11: máquina de estados completa. */
     int start_level;        /* 1..JB_LEVEL_MAX, escolhido no menu (T11.8)  */
     double countdown_timer; /* segundos restantes de STATE_COUNTDOWN       */

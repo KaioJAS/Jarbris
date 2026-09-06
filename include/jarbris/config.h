@@ -27,6 +27,7 @@
 #define JB_KEYMAP_SLOTS 3 /* scancodes por Action — kKeymap (input.c) e Settings (storage.h) */
 
 #define JB_COUNTDOWN_SEC 3.0 /* 3-2-1 antes de jogar/retomar (E11 T11.2) */
+#define JB_BOOT_SEC 1.6      /* splash "JARBRIS" ao abrir, antes do menu (E12 T12.8) */
 #define JB_LEVEL_MIN 1
 #define JB_LEVEL_MAX 15 /* faixa de nível inicial selecionável (E11 T11.8) */
 

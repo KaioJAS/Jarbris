@@ -327,6 +327,8 @@ static char rot_letter(Rotation r) {
 
 static const char *state_name(GameState s) {
     switch (s) {
+    case STATE_BOOT:
+        return "";
     case STATE_MENU:
         return "MENU";
     case STATE_COUNTDOWN:
@@ -718,6 +720,39 @@ static void draw_menu_screens(Renderer *r, const Game *g) {
     case MENU_RECORDS:
         draw_menu_records(r);
         break;
+    }
+}
+
+/* E12 T12.8: splash de abertura — nome + tagline + uma faixa com a paleta
+ * das 7 peças (identidade visual própria, distinta dos jogos oficiais —
+ * docs/00 §2). Cobre a JANELA INTEIRA (não só o campo): sem HUD, sem grade
+ * — só aparece uma vez, no boot, antes do menu. `progress` (0..1) é um
+ * fade-in simples derivado de `g->boot_timer`, sem precisar de uma Tween
+ * própria no Renderer. */
+static void draw_boot_screen(Renderer *r, double progress) {
+    Uint8 a = (Uint8)(255.0 * progress);
+    const SDL_Color title_c = {150, 165, 200, a};
+    const SDL_Color tag_c = {110, 118, 138, a};
+
+    const char *title = "JARBRIS";
+    const char *tagline = "A FALLING BLOCKS GAME";
+
+    int title_w = ttf_text_width(r->font_score, title);
+    int tag_w = ttf_text_width(r->font_label, tagline);
+
+    int cy = JB_WINDOW_H / 2 - 50;
+    ttf_draw(r, r->font_score, title, (JB_WINDOW_W - title_w) / 2, cy, title_c);
+    cy += 46;
+    ttf_draw(r, r->font_label, tagline, (JB_WINDOW_W - tag_w) / 2, cy, tag_c);
+    cy += 40;
+
+    const int block = 22, gap = 6;
+    int strip_w = PIECE_COUNT * block + (PIECE_COUNT - 1) * gap;
+    int sx = (JB_WINDOW_W - strip_w) / 2;
+    for (int i = 0; i < PIECE_COUNT; ++i) {
+        SDL_Color c = render_piece_color((PieceType)i);
+        c.a = a;
+        draw_block_sized(r->sdl, sx + i * (block + gap), cy, block, c);
     }
 }
 
@@ -1137,6 +1172,19 @@ void render_frame(Renderer *r, const Game *g, double alpha) {
     SDL_RenderClear(r->sdl);
     SDL_RenderSetViewport(r->sdl,
                           NULL); /* baseline limpa — nunca herda shake de um frame anterior */
+
+    if (g->state == STATE_BOOT) {
+        /* T12.8: tela cheia, sem HUD/campo — só o splash. Sai cedo antes de
+         * chegar no draw_hud_panel lá embaixo. */
+        double progress = (JB_BOOT_SEC - g->boot_timer) / 0.3; /* fade-in em ~0.3s */
+        if (progress < 0.0)
+            progress = 0.0;
+        if (progress > 1.0)
+            progress = 1.0;
+        draw_boot_screen(r, progress);
+        SDL_RenderPresent(r->sdl);
+        return;
+    }
 
     if (g->state == STATE_PAUSED) {
         draw_paused_overlay(r);

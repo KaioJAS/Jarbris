@@ -26,15 +26,35 @@ static InputState none(void) {
     return in;
 }
 
+/* E12 T12.8: game_init agora começa em STATE_BOOT (splash), não mais direto
+ * em STATE_MENU — qualquer Action pressionada (ou confirm_pressed) pula o
+ * boot na hora (game_boot_step). Testes que só querem chegar no menu usam
+ * isto em vez de reimplementar o pulo em cada lugar. */
+static void init_past_boot(Game *g, uint64_t seed) {
+    game_init(g, seed);
+    InputState skip = none();
+    skip.confirm_pressed = true;
+    game_update(g, &skip, 1.0 / 60.0);
+}
+
 int main(void) {
     Game g;
 
-    /* --- E02/E11: máquina de estados --- */
+    /* --- E12 T12.8: boot --- */
     game_init(&g, 42);
-    CHECK(g.state == STATE_MENU, "game_init começa em STATE_MENU");
+    CHECK(g.state == STATE_BOOT, "game_init começa em STATE_BOOT (splash)");
 
     game_update(&g, NULL, 1.0 / 60.0);
-    CHECK(g.state == STATE_MENU && g.tick == 1, "game_update(NULL) não transiciona");
+    CHECK(g.state == STATE_BOOT && g.tick == 1, "game_update(NULL) não transiciona");
+
+    InputState any_key = none();
+    any_key.pressed[ACT_LEFT] = true; /* qualquer Action pula o boot, não só confirm_pressed */
+    game_update(&g, &any_key, 1.0 / 60.0);
+    CHECK(g.state == STATE_MENU, "qualquer Action durante o boot pula pro menu");
+
+    /* --- E02/E11: máquina de estados (a partir daqui, sempre via init_past_boot) --- */
+    init_past_boot(&g, 42);
+    CHECK(g.state == STATE_MENU, "init_past_boot chega em STATE_MENU");
 
     InputState in = none();
     in.confirm_pressed = true;
@@ -477,7 +497,7 @@ int main(void) {
 
     /* --- E11 T11.7: navegação do menu principal --- */
     {
-        game_init(&g, 70);
+        init_past_boot(&g, 70);
         CHECK(g.menu_screen == MENU_MAIN && g.menu_selection == MENU_ITEM_PLAY,
               "menu começa em MENU_MAIN, item PLAY selecionado");
 
@@ -496,7 +516,7 @@ int main(void) {
 
     /* --- E11 T11.8: nível inicial ajustável no menu, com clamp --- */
     {
-        game_init(&g, 71);
+        init_past_boot(&g, 71);
         InputState down = none();
         down.pressed[ACT_SOFT_DROP] = true;
         game_update(&g, &down, 1.0 / 60.0);
@@ -517,7 +537,7 @@ int main(void) {
 
     /* --- E11 T11.6: entrar em Controles e capturar um remapeamento --- */
     {
-        game_init(&g, 72);
+        init_past_boot(&g, 72);
         g.menu_selection = MENU_ITEM_CONTROLS;
         InputState confirm = none();
         confirm.confirm_pressed = true;
@@ -546,7 +566,7 @@ int main(void) {
 
     /* --- E11 T11.6: Esc durante a captura cancela, não vira o novo bind --- */
     {
-        game_init(&g, 73);
+        init_past_boot(&g, 73);
         g.menu_screen = MENU_CONTROLS;
         g.menu_controls_index = ACT_HOLD;
         InputState confirm = none();
@@ -565,7 +585,7 @@ int main(void) {
 
     /* --- E11 T11.7: Recordes e Sair --- */
     {
-        game_init(&g, 74);
+        init_past_boot(&g, 74);
         g.menu_selection = MENU_ITEM_RECORDS;
         InputState confirm = none();
         confirm.confirm_pressed = true;
@@ -577,7 +597,7 @@ int main(void) {
         game_update(&g, &esc, 1.0 / 60.0);
         CHECK(g.menu_screen == MENU_MAIN, "Esc em RECORDS volta pro menu principal");
 
-        game_init(&g, 75);
+        init_past_boot(&g, 75);
         g.menu_selection = MENU_ITEM_QUIT;
         InputState confirm2 = none();
         confirm2.confirm_pressed = true;

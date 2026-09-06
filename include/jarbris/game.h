@@ -102,6 +102,13 @@ typedef struct {
     bool score_popup;
     int score_popup_amount;
     int score_popup_row; /* linha do grid onde ancorar (1ª linha limpa) */
+
+    /* Retrato da peça no instante de `piece_locked`/`hard_drop` — depois que
+     * a peça trava, `has_active` vira false e `g->active` não serve mais pra
+     * saber tipo/posição de quem acabou de travar. Só isso (não o
+     * ActivePiece inteiro por referência) porque render.c precisa da forma
+     * exata pra desenhar o flash/rastro na célula certa. */
+    ActivePiece locked_piece;
 } FxEvents;
 
 typedef struct {

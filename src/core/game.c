@@ -288,7 +288,8 @@ static void lock_active_piece(Game *g, int drop_cells, bool hard) {
     g->has_active = false; /* próxima peça (ou o clear) resolve no tick seguinte */
     g->hold.used = false;  /* E09 A09.9: libera assim que a peça trava */
 
-    g->fx.piece_locked = true; /* T12.2: flash + squash, sempre que trava */
+    g->fx.piece_locked = true;      /* T12.2: flash + squash, sempre que trava */
+    g->fx.locked_piece = g->active; /* retrato — g->active continua válido até o próximo spawn */
     if (hard)
         g->fx.hard_drop = true; /* T12.2: rastro + shake leve */
 

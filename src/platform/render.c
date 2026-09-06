@@ -7,8 +7,11 @@
 #include <string.h>
 
 #include "jarbris/config.h"
+#include "jarbris/particles.h"
 #include "jarbris/piece.h"
+#include "jarbris/shake.h"
 #include "jarbris/storage.h"
+#include "jarbris/tween.h"
 
 /* -------------------------------------------------------------------------- */
 /* Fonte de debug 5x7, embutida — original, sem dependência de SDL2_ttf (que   */
@@ -170,6 +173,39 @@ struct Renderer {
      * com uma rampa de ~0.25s em vez de pular direto. */
     double shown_score;
     Uint64 score_anim_t0;
+
+    /* E12 T12.1-T12.5: animação. `anim_t0` mede o dt REAL entre chamadas de
+     * render_frame (não o `alpha` do passo fixo, que é fração de UM tick de
+     * 60Hz) — as Tweens/Shake/partículas daqui são tempo de parede, não
+     * tempo de simulação. */
+    Uint64 anim_t0;
+    Tween lock_flash;      /* T12.2: trava — flash (80ms)                */
+    Tween hard_drop_trail; /* T12.2: hard drop — rastro (120ms)          */
+    Tween level_up_pulse;  /* T12.2: level up — pulso na borda (600ms)   */
+    Tween hold_flash;      /* T12.2: hold usado — slot pisca (150ms)     */
+    Tween spawn_fade;      /* T12.2: peça nasce — fade-in (60ms)         */
+    Tween game_over_fade;  /* T12.2: game over — pilha vira cinza (800ms) */
+    Shake shake;
+    ParticleSystem particles;
+    bool shake_enabled; /* T12.3/A12.3: sempre desativável — settings */
+
+    /* T12.5: números flutuantes (score, "LEVEL UP"). Pool pequeno de
+     * propósito — no máximo 1-2 ativos ao mesmo tempo em jogo normal. */
+    struct {
+        char text[16];
+        double x, y;
+        SDL_Color color;
+        Tween tween;
+    } floaters[4];
+    int next_floater;
+
+    /* Retrato da peça que travou por último (T12.2 lock flash/hard drop
+     * trail) — capturado de `g->fx.locked_piece` só no frame em que
+     * `g->fx.piece_locked` é true (main.c zera `g->fx` logo depois de cada
+     * render_frame, então nos frames seguintes da animação de 80/120ms
+     * `g->fx.locked_piece` já não existe mais; a cópia aqui é o que
+     * sobrevive por toda a duração da Tween). */
+    ActivePiece fx_piece_snapshot;
 };
 
 Renderer *render_init(bool vsync) {
@@ -220,6 +256,11 @@ Renderer *render_init(bool vsync) {
     r->fps = 0.0;
     r->shown_score = 0.0;
     r->score_anim_t0 = r->fps_t0;
+
+    r->anim_t0 = r->fps_t0;
+    shake_init(&r->shake);
+    r->shake_enabled = true; /* T12.3/A12.3 — settings ainda não tem UI pra isso (ver HANDOFF) */
+    particles_init(&r->particles);
     return r;
 }
 
@@ -353,13 +394,17 @@ static void draw_debug_overlay(Renderer *r, const Game *g, double alpha) {
  * clara, com 1px de margem dentro da célula. Parametrizado em `size` pra
  * servir tanto o campo (JB_CELL_PX) quanto as minis do preview (E09 T09.4,
  * JB_PREVIEW_CELL_PX). */
+/* `c.a` é respeitado (não fixo em 255) — E12 T12.2 reaproveita isso pro
+ * fade-in do spawn (60ms) sem precisar de uma variante nova; todo chamador
+ * de antes da E12 já passava `a=255` via render_piece_color, então o
+ * comportamento deles não muda. */
 static void draw_block_sized(SDL_Renderer *ren, int px, int py, int size, SDL_Color c) {
     SDL_Rect fill = {px + 1, py + 1, size - 2, size - 2};
-    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
+    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, c.a);
     SDL_RenderFillRect(ren, &fill);
 
     SDL_SetRenderDrawColor(ren, (Uint8)(c.r + (255 - c.r) / 3), (Uint8)(c.g + (255 - c.g) / 3),
-                           (Uint8)(c.b + (255 - c.b) / 3), 255);
+                           (Uint8)(c.b + (255 - c.b) / 3), c.a);
     SDL_RenderDrawRect(ren, &fill);
 }
 
@@ -398,8 +443,11 @@ static void draw_ghost_piece(Renderer *r, const Board *b, const ActivePiece *act
     }
 }
 
-/* Campo 10x20 (docs/00 §3). Só as linhas visíveis; o buffer fica oculto. */
-static void draw_field(Renderer *r, const Board *b) {
+/* Campo 10x20 (docs/00 §3). Só as linhas visíveis; o buffer fica oculto.
+ * `gray_progress` (0..1, E12 T12.2 game over) esmaece pra cinza as linhas
+ * de baixo pra cima — 0 fora do game over, `tween_value` do
+ * `game_over_fade` durante ele. */
+static void draw_field(Renderer *r, const Board *b, double gray_progress) {
     const int fw = JB_COLS * JB_CELL_PX;
     const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
 
@@ -414,29 +462,41 @@ static void draw_field(Renderer *r, const Board *b) {
     for (int row = 1; row < JB_VISIBLE_ROWS; ++row)
         SDL_RenderDrawLine(r->sdl, 0, row * JB_CELL_PX, fw, row * JB_CELL_PX);
 
+    int grayed_rows = (int)(gray_progress * JB_VISIBLE_ROWS + 0.5);
+
     /* Blocos travados — apenas a área visível (linhas >= JB_BUFFER_ROWS). */
     for (int row = JB_BUFFER_ROWS; row < JB_TOTAL_ROWS; ++row) {
+        int visible_row = row - JB_BUFFER_ROWS;
         for (int col = 0; col < JB_COLS; ++col) {
             PieceType t = b->cells[row][col];
             if (t == PIECE_NONE)
                 continue;
-            draw_block(r->sdl, col * JB_CELL_PX, (row - JB_BUFFER_ROWS) * JB_CELL_PX,
-                       render_piece_color(t));
+            SDL_Color c = render_piece_color(t);
+            if (visible_row >= JB_VISIBLE_ROWS - grayed_rows) {
+                Uint8 gray = (Uint8)(0.3 * c.r + 0.59 * c.g + 0.11 * c.b);
+                gray = (Uint8)(gray * 0.55); /* esmaecido, não só dessaturado */
+                c.r = c.g = c.b = gray;
+            }
+            draw_block(r->sdl, col * JB_CELL_PX, visible_row * JB_CELL_PX, c);
         }
     }
 }
 
-/* Peça ativa em queda. Só os minos dentro da área visível são desenhados. */
-static void draw_active_piece(Renderer *r, const ActivePiece *p) {
+/* Peça ativa em queda. Só os minos dentro da área visível são desenhados.
+ * `alpha` (255 = opaco) é pro fade-in do spawn (E12 T12.2, 60ms) — todo
+ * outro chamador antes da E12 usava alpha implícito 255. */
+static void draw_active_piece(Renderer *r, const ActivePiece *p, Uint8 alpha) {
     int rows[4], cols[4];
     int n = piece_cells(p->type, p->rot, rows, cols);
     SDL_Color c = render_piece_color(p->type);
+    c.a = alpha;
     for (int i = 0; i < n; ++i) {
         int br = p->row + rows[i];
         int bc = p->col + cols[i];
         if (br < JB_BUFFER_ROWS || br >= JB_TOTAL_ROWS || bc < 0 || bc >= JB_COLS)
             continue;
-        draw_block(r->sdl, bc * JB_CELL_PX, (br - JB_BUFFER_ROWS) * JB_CELL_PX, c);
+        draw_block_sized(r->sdl, bc * JB_CELL_PX, (br - JB_BUFFER_ROWS) * JB_CELL_PX, JB_CELL_PX,
+                         c);
     }
 }
 
@@ -841,32 +901,265 @@ static void draw_hud_panel(Renderer *r, const Game *g) {
 
     y += ttf_draw(r, r->font_label, "HOLD", x0, y, label_c) + 6;
     draw_piece_preview(r, g->hold.piece, x0, y, small_w, small_h, JB_PREVIEW_CELL_PX);
+    if (r->hold_flash.active) {
+        /* T12.2: slot pisca — véu branco sobre o slot, esmaecendo. */
+        double v = tween_value(&r->hold_flash);
+        Uint8 a = (Uint8)(160.0 * (1.0 - v));
+        SDL_SetRenderDrawColor(r->sdl, 255, 255, 255, a);
+        SDL_Rect flash_rect = {x0, y, small_w, small_h};
+        SDL_RenderFillRect(r->sdl, &flash_rect);
+    }
     y += small_h + 22;
 
     y += ttf_draw(r, r->font_label, "BEST", x0, y, label_c) + 2;
     ttf_draw(r, r->font_label, "—", x0, y, label_c);
 }
 
+/* T12.5: registra um texto flutuante (score ou "LEVEL UP") num slot do pool
+ * pequeno de `floaters`, sempre round-robin — nunca precisa procurar um
+ * slot vazio, e sobrescrever o mais antigo é aceitável (jogo normal nunca
+ * tem mais de 1-2 flutuando ao mesmo tempo). */
+static void spawn_floater(Renderer *r, const char *text, double x, double y, SDL_Color color) {
+    int i = r->next_floater;
+    r->next_floater = (r->next_floater + 1) % 4;
+    snprintf(r->floaters[i].text, sizeof(r->floaters[i].text), "%s", text);
+    r->floaters[i].x = x;
+    r->floaters[i].y = y;
+    r->floaters[i].color = color;
+    tween_start(&r->floaters[i].tween, 0.9, EASE_OUT_CUBIC);
+}
+
+/* E12 T12.2: lê `g->fx` UMA vez (main.c garante que reflete tudo que
+ * aconteceu desde o render_frame anterior) e liga a Tween/Shake/partícula
+ * de cada evento que disparou. Só inicia — quem desenha são as funções
+ * draw_* logo abaixo, lidas a cada frame independente de `g->fx` (que já
+ * pode ter sido zerado pelo main.c bem antes da Tween terminar). */
+static void update_fx(Renderer *r, const Game *g, double dt) {
+    if (g->fx.piece_locked) {
+        tween_start(&r->lock_flash, 0.08, EASE_LINEAR);
+        r->fx_piece_snapshot = g->fx.locked_piece;
+    }
+    if (g->fx.hard_drop) {
+        tween_start(&r->hard_drop_trail, 0.12, EASE_OUT_QUAD);
+        shake_add(&r->shake, JB_SHAKE_HARD_DROP_PX, 0.12);
+    }
+    if (g->fx.quad) {
+        shake_add(&r->shake, JB_SHAKE_QUAD_PX, 0.2);
+        /* Partículas só no Quad (a tabela do catálogo T12.2 só lista
+         * "partículas" na linha do Quad, não na de "Line clear (1-3)") —
+         * cor de cada célula que vai sumir, direções espalhadas de forma
+         * determinística (sem depender de um gerador de aleatoriedade à
+         * parte só pra isso). */
+        for (int ci = 0; ci < g->clear.count; ++ci) {
+            int row = g->clear.rows[ci];
+            for (int col = 0; col < JB_COLS; ++col) {
+                PieceType t = g->board.cells[row][col];
+                if (t == PIECE_NONE)
+                    continue;
+                SDL_Color c = render_piece_color(t);
+                double px = col * JB_CELL_PX + JB_CELL_PX / 2.0;
+                double py = (row - JB_BUFFER_ROWS) * JB_CELL_PX + JB_CELL_PX / 2.0;
+                for (int k = 0; k < 3; ++k) {
+                    double angle = ((double)k / 3.0) * 2.0 * M_PI + col * 0.37;
+                    double speed = 60.0 + 30.0 * k;
+                    particles_emit(&r->particles, px, py, cos(angle) * speed,
+                                   sin(angle) * speed - 80.0, 0.5, c.r, c.g, c.b);
+                }
+            }
+        }
+    }
+    if (g->fx.level_up) {
+        tween_start(&r->level_up_pulse, 0.6, EASE_OUT_ELASTIC);
+        shake_add(&r->shake, JB_SHAKE_LEVEL_UP_PX, 0.3);
+        SDL_Color gold = {255, 215, 60, 255};
+        spawn_floater(r, "LEVEL UP", (JB_COLS * JB_CELL_PX) / 2.0,
+                      (JB_VISIBLE_ROWS * JB_CELL_PX) / 2.0, gold);
+    }
+    if (g->fx.hold_used)
+        tween_start(&r->hold_flash, 0.15, EASE_LINEAR);
+    if (g->fx.piece_spawned)
+        tween_start(&r->spawn_fade, 0.06, EASE_LINEAR);
+    if (g->fx.game_over_entered)
+        tween_start(&r->game_over_fade, 0.8, EASE_OUT_QUAD);
+    if (g->fx.score_popup) {
+        char buf[16];
+        snprintf(buf, sizeof(buf), "+%d", g->fx.score_popup_amount);
+        double px = (JB_COLS * JB_CELL_PX) / 2.0;
+        double py = (g->fx.score_popup_row - JB_BUFFER_ROWS) * JB_CELL_PX;
+        SDL_Color white = {255, 255, 255, 255};
+        spawn_floater(r, buf, px, py, white);
+    }
+
+    tween_update(&r->lock_flash, dt);
+    tween_update(&r->hard_drop_trail, dt);
+    tween_update(&r->level_up_pulse, dt);
+    tween_update(&r->hold_flash, dt);
+    tween_update(&r->spawn_fade, dt);
+    tween_update(&r->game_over_fade, dt);
+    shake_update(&r->shake, dt);
+    particles_update(&r->particles, dt);
+    for (int i = 0; i < 4; ++i)
+        tween_update(&r->floaters[i].tween, dt);
+}
+
+/* T12.2 trava: flash branco nas células que acabaram de travar, esmaecendo
+ * (simplificação deliberada: sem o squash vertical do catálogo — escalar
+ * geometria por eixo exigiria desenhar os blocos "manualmente" em vez de
+ * SDL_RenderFillRect com um SDL_Rect fixo; o flash sozinho já comunica bem
+ * o impacto de travar). */
+static void draw_lock_flash(Renderer *r) {
+    if (!r->lock_flash.active)
+        return;
+    double v = tween_value(&r->lock_flash);
+    Uint8 alpha = (Uint8)(200.0 * (1.0 - v));
+    if (alpha == 0)
+        return;
+
+    int rows[4], cols[4];
+    int n = piece_cells(r->fx_piece_snapshot.type, r->fx_piece_snapshot.rot, rows, cols);
+    SDL_SetRenderDrawColor(r->sdl, 255, 255, 255, alpha);
+    for (int i = 0; i < n; ++i) {
+        int br = r->fx_piece_snapshot.row + rows[i];
+        int bc = r->fx_piece_snapshot.col + cols[i];
+        if (br < JB_BUFFER_ROWS || br >= JB_TOTAL_ROWS || bc < 0 || bc >= JB_COLS)
+            continue;
+        SDL_Rect rect = {bc * JB_CELL_PX + 1, (br - JB_BUFFER_ROWS) * JB_CELL_PX + 1,
+                         JB_CELL_PX - 2, JB_CELL_PX - 2};
+        SDL_RenderFillRect(r->sdl, &rect);
+    }
+}
+
+/* T12.2 hard drop: rastro — barra vertical esmaecendo nas colunas da peça,
+ * do topo do campo até a linha onde ela pousou. O shake (T12.3) já é
+ * aplicado via viewport em render_frame, não aqui. */
+static void draw_hard_drop_trail(Renderer *r) {
+    if (!r->hard_drop_trail.active)
+        return;
+    double v = tween_value(&r->hard_drop_trail);
+    Uint8 alpha = (Uint8)(90.0 * (1.0 - v));
+    if (alpha == 0)
+        return;
+
+    int rows[4], cols[4];
+    int n = piece_cells(r->fx_piece_snapshot.type, r->fx_piece_snapshot.rot, rows, cols);
+    SDL_Color c = render_piece_color(r->fx_piece_snapshot.type);
+    SDL_SetRenderDrawColor(r->sdl, c.r, c.g, c.b, alpha);
+    for (int i = 0; i < n; ++i) {
+        int bc = r->fx_piece_snapshot.col + cols[i];
+        int lock_row = r->fx_piece_snapshot.row + rows[i];
+        if (bc < 0 || bc >= JB_COLS)
+            continue;
+        int top = 0;
+        int bottom = lock_row - JB_BUFFER_ROWS;
+        if (bottom < top)
+            continue;
+        SDL_Rect bar = {bc * JB_CELL_PX + 4, top * JB_CELL_PX, JB_CELL_PX - 8,
+                        (bottom - top) * JB_CELL_PX};
+        SDL_RenderFillRect(r->sdl, &bar);
+    }
+}
+
+/* T12.2 level up: pulso na borda do campo — retângulo vazado crescendo de
+ * dentro pra fora e esmaecendo (EASE_OUT_ELASTIC já dá o "pulso"). */
+static void draw_level_up_pulse(Renderer *r) {
+    if (!r->level_up_pulse.active)
+        return;
+    double v = tween_value(&r->level_up_pulse);
+    Uint8 alpha = (Uint8)(180.0 * (1.0 - v));
+    if (alpha == 0)
+        return;
+
+    const int fw = JB_COLS * JB_CELL_PX;
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
+    int inset = (int)(v * 10.0);
+    SDL_SetRenderDrawColor(r->sdl, 255, 215, 60, alpha);
+    for (int t = 0; t < 3; ++t) { /* borda "grossa" — 3 retângulos concêntricos */
+        SDL_Rect rect = {inset - t, inset - t, fw - 2 * (inset - t), fh - 2 * (inset - t)};
+        SDL_RenderDrawRect(r->sdl, &rect);
+    }
+}
+
+static void draw_particles(Renderer *r) {
+    for (int i = 0; i < JB_PARTICLE_POOL; ++i) {
+        Particle *p = &r->particles.slots[i];
+        if (p->life <= 0.0)
+            continue;
+        Uint8 a = (Uint8)(255.0 * (p->life / p->life_total));
+        SDL_SetRenderDrawColor(r->sdl, p->r, p->g, p->b, a);
+        SDL_Rect dot = {(int)p->x - 1, (int)p->y - 1, 3, 3};
+        SDL_RenderFillRect(r->sdl, &dot);
+    }
+}
+
+static void draw_floaters(Renderer *r) {
+    for (int i = 0; i < 4; ++i) {
+        if (!r->floaters[i].tween.active)
+            continue;
+        double v = tween_value(&r->floaters[i].tween);
+        SDL_Color c = r->floaters[i].color;
+        c.a = (Uint8)(255.0 * (1.0 - v));
+        int x = (int)r->floaters[i].x - ttf_text_width(r->font_label, r->floaters[i].text) / 2;
+        int y = (int)(r->floaters[i].y - 40.0 * v); /* sobe enquanto some */
+        ttf_draw(r, r->font_label, r->floaters[i].text, x, y, c);
+    }
+}
+
 void render_frame(Renderer *r, const Game *g, double alpha) {
+    /* dt REAL entre chamadas — `alpha` é fração de 1 tick de 60Hz, não serve
+     * pra animação em tempo de parede (Tween/Shake/partículas). Clampado
+     * como o `frame_time` de main.c: um hitch (ou o 1º frame, com
+     * `anim_t0` ainda "frio") não pode fazer uma Tween pular direto pro
+     * fim. */
+    Uint64 now = SDL_GetPerformanceCounter();
+    double dt = (double)(now - r->anim_t0) / (double)r->perf_freq;
+    r->anim_t0 = now;
+    if (dt > 0.25)
+        dt = 0.25;
+    update_fx(r, g, dt);
+
     SDL_SetRenderDrawColor(r->sdl, JB_WINDOW_BG_R, JB_WINDOW_BG_G, JB_WINDOW_BG_B, 255);
     SDL_RenderClear(r->sdl);
+    SDL_RenderSetViewport(r->sdl,
+                          NULL); /* baseline limpa — nunca herda shake de um frame anterior */
 
     if (g->state == STATE_PAUSED) {
         draw_paused_overlay(r);
     } else {
-        draw_field(r, &g->board);
+        /* T12.3/A12.3: shake desloca só o campo (viewport), nunca o HUD —
+         * sempre desligável; com `shake_enabled = false` o estado continua
+         * decaindo em segundo plano (shake_update já rodou em update_fx),
+         * só o deslocamento visual fica de fora. */
+        SDL_Rect field_vp = {0, 0, JB_WINDOW_W, JB_WINDOW_H};
+        if (r->shake_enabled) {
+            field_vp.x = (int)lround(shake_offset_x(&r->shake));
+            field_vp.y = (int)lround(shake_offset_y(&r->shake));
+        }
+        SDL_RenderSetViewport(r->sdl, &field_vp);
+
+        double gray_progress =
+            (g->state == STATE_GAME_OVER) ? tween_value(&r->game_over_fade) : 0.0;
+        draw_field(r, &g->board, gray_progress);
+        draw_lock_flash(r);
+        draw_hard_drop_trail(r);
         if (g->state == STATE_MENU)
             draw_menu_screens(r, g);
         if (g->has_active) {
             draw_ghost_piece(r, &g->board, &g->active);
-            draw_active_piece(r, &g->active);
+            Uint8 spawn_alpha =
+                r->spawn_fade.active ? (Uint8)(255.0 * tween_value(&r->spawn_fade)) : 255;
+            draw_active_piece(r, &g->active, spawn_alpha);
         }
         if (g->state == STATE_LINE_CLEAR)
             draw_line_clear_anim(r, g, alpha);
+        draw_particles(r);
+        draw_floaters(r);
+        draw_level_up_pulse(r);
         if (g->state == STATE_COUNTDOWN)
             draw_countdown_overlay(r, g->countdown_timer);
         if (g->state == STATE_GAME_OVER)
             draw_game_over_overlay(r, g);
+
+        SDL_RenderSetViewport(r->sdl, NULL); /* reset antes do HUD — shake nunca mexe nele */
     }
     draw_hud_panel(r, g);
 

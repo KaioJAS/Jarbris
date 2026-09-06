@@ -585,6 +585,178 @@ int main(void) {
         CHECK(g.menu_quit_requested, "Enter em QUIT sinaliza menu_quit_requested pro main.c");
     }
 
+    /* --- E12 T12.6 (opcional): T-spin pleno via 3 cantos ---
+     * T em ROT_2 (ponta pra baixo) em R=10,C=3: células (11,3),(11,4),(11,5),
+     * (12,4). Pivô (11,4). Cantos: TL(10,3) TR(10,5) BL(12,3) BR(12,5) — os
+     * 4 preenchidos, front (BL,BR, lado da ponta) = 2/2 => pleno. BL/BR
+     * também bloqueiam a queda (grounded), sem precisar de célula extra. */
+    {
+        game_init(&g, 91);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        board_set(&g.board, 10, 3, PIECE_Z);
+        board_set(&g.board, 10, 5, PIECE_Z);
+        board_set(&g.board, 12, 3, PIECE_Z);
+        board_set(&g.board, 12, 5, PIECE_Z);
+        g.active = (ActivePiece){.type = PIECE_T, .rot = ROT_2, .row = 10, .col = 3};
+        g.has_active = true;
+        g.last_action_was_rotation = true; /* simula "acabou de girar pra cá" */
+        g.last_kick_index = 0;             /* não é o kick TST (índice 4) */
+        g.last_rot_from = ROT_R;
+        g.last_rot_to = ROT_2;
+
+        int locked_at = -1;
+        for (int t = 1; t <= 40 && locked_at < 0; ++t) {
+            InputState idle = none();
+            game_update(&g, &idle, 1.0 / 60.0);
+            if (!g.has_active)
+                locked_at = t;
+        }
+        CHECK(locked_at > 0, "pré-condição: a peça travou");
+        CHECK(g.score == JB_SCORE_TSPIN * 1, "T-spin pleno sem linha soma JB_SCORE_TSPIN×nível");
+        CHECK(g.fx.score_popup && g.fx.score_popup_tspin == TSPIN_FULL, "popup marca TSPIN_FULL");
+        CHECK(g.b2b_streak == 0, "spin sem linha não mexe no b2b_streak (não quebra, não estende)");
+    }
+
+    /* --- E12 T12.6: T-spin mini (3 cantos, só 1 do lado da ponta) ---
+     * Mesma peça/posição do teste anterior, mas só BL preenchido do lado da
+     * ponta (front_count=1) — TL/TR (fundo) preenchidos, BR vazio. */
+    {
+        game_init(&g, 92);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        board_set(&g.board, 10, 3, PIECE_Z);
+        board_set(&g.board, 10, 5, PIECE_Z);
+        board_set(&g.board, 12, 3, PIECE_Z); /* só este canto da frente */
+        g.active = (ActivePiece){.type = PIECE_T, .rot = ROT_2, .row = 10, .col = 3};
+        g.has_active = true;
+        g.last_action_was_rotation = true;
+        g.last_kick_index = 0;
+        g.last_rot_from = ROT_R;
+        g.last_rot_to = ROT_2;
+
+        int locked_at = -1;
+        for (int t = 1; t <= 40 && locked_at < 0; ++t) {
+            InputState idle = none();
+            game_update(&g, &idle, 1.0 / 60.0);
+            if (!g.has_active)
+                locked_at = t;
+        }
+        CHECK(locked_at > 0, "pré-condição: a peça travou");
+        CHECK(g.score == JB_SCORE_TSPIN_MINI * 1,
+              "T-spin mini sem linha soma JB_SCORE_TSPIN_MINI×nível");
+        CHECK(g.fx.score_popup_tspin == TSPIN_MINI, "popup marca TSPIN_MINI");
+    }
+
+    /* --- E12 T12.6: kick TST (teste 5, índice 4) promove mini -> pleno ---
+     * T em ROT_R (ponta pra direita) em R=10,C=3: pivô (11,4). Cantos:
+     * TL(10,3) TR(10,5) BL(12,3) BR(12,5). Preenche TL,BL (fundo) + só TR
+     * (frente=TR,BR pra ROT_R) => front_count=1, seria mini — mas
+     * last_kick_index=4 na transição ROT_0->ROT_R promove pra pleno.
+     * (13,4) preenchido só pra garantir grounded, sem entrar na
+     * classificação (não é um dos 4 cantos diagonais). */
+    {
+        game_init(&g, 93);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        board_set(&g.board, 10, 3, PIECE_Z); /* TL */
+        board_set(&g.board, 10, 5, PIECE_Z); /* TR (frente) */
+        board_set(&g.board, 12, 3, PIECE_Z); /* BL */
+        board_set(&g.board, 13, 4, PIECE_Z); /* garante grounded */
+        g.active = (ActivePiece){.type = PIECE_T, .rot = ROT_R, .row = 10, .col = 3};
+        g.has_active = true;
+        g.last_action_was_rotation = true;
+        g.last_kick_index = 4; /* kick TST */
+        g.last_rot_from = ROT_0;
+        g.last_rot_to = ROT_R;
+
+        int locked_at = -1;
+        for (int t = 1; t <= 40 && locked_at < 0; ++t) {
+            InputState idle = none();
+            game_update(&g, &idle, 1.0 / 60.0);
+            if (!g.has_active)
+                locked_at = t;
+        }
+        CHECK(locked_at > 0, "pré-condição: a peça travou");
+        CHECK(g.score == JB_SCORE_TSPIN * 1, "kick TST promove pra T-spin pleno, não mini");
+        CHECK(g.fx.score_popup_tspin == TSPIN_FULL,
+              "popup marca TSPIN_FULL mesmo com front_count=1");
+    }
+
+    /* --- E12 T12.6: geometria de 3 cantos SEM rotação como última ação NÃO
+     * conta como T-spin --- mesma posição do teste "pleno", mas
+     * last_action_was_rotation=false (ex.: a peça caiu/moveu por último). */
+    {
+        game_init(&g, 94);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        board_set(&g.board, 10, 3, PIECE_Z);
+        board_set(&g.board, 10, 5, PIECE_Z);
+        board_set(&g.board, 12, 3, PIECE_Z);
+        board_set(&g.board, 12, 5, PIECE_Z);
+        g.active = (ActivePiece){.type = PIECE_T, .rot = ROT_2, .row = 10, .col = 3};
+        g.has_active = true;
+        g.last_action_was_rotation = false; /* a diferença-chave deste teste */
+
+        int locked_at = -1;
+        for (int t = 1; t <= 40 && locked_at < 0; ++t) {
+            InputState idle = none();
+            game_update(&g, &idle, 1.0 / 60.0);
+            if (!g.has_active)
+                locked_at = t;
+        }
+        CHECK(locked_at > 0, "pré-condição: a peça travou");
+        CHECK(g.score == 0,
+              "sem rotação como última ação, geometria de 3 cantos não pontua T-spin");
+        CHECK(!g.fx.score_popup, "sem T-spin, sem popup de score (não limpou linha nenhuma)");
+    }
+
+    /* --- E12 T12.6: Back-to-Back — 2 Quads seguidos aplicam ×1.5 no 2º ---
+     * Reaproveita a técnica do teste de Quad da E12 parte 1 (coluna 0 vazia,
+     * I vertical cai nela). Level fica em 1 o tempo todo (8 linhas < 10). */
+    {
+        game_init(&g, 95);
+        g.state = STATE_PLAYING;
+        int expected = 0;
+
+        for (int quad_num = 0; quad_num < 2; ++quad_num) {
+            board_clear(&g.board);
+            for (int r = JB_TOTAL_ROWS - 4; r < JB_TOTAL_ROWS; ++r)
+                for (int c = 1; c < JB_COLS; ++c)
+                    board_set(&g.board, r, c, PIECE_L);
+            g.active = (ActivePiece){.type = PIECE_I, .rot = ROT_R, .row = JB_SPAWN_ROW, .col = -2};
+            g.has_active = true;
+
+            /* g.score também soma +2/célula do hard drop em si (T09.2) —
+             * calcula a distância de verdade em vez de adivinhar, pra não
+             * duplicar geometria da queda aqui. */
+            ActivePiece ghost = board_ghost_position(&g.board, &g.active);
+            int drop_cells = ghost.row - g.active.row;
+            expected += drop_cells * JB_SCORE_HARD_DROP;
+
+            InputState hd = none();
+            hd.held[ACT_HARD_DROP] = true;
+            hd.pressed[ACT_HARD_DROP] = true;
+            game_update(&g, &hd, 1.0 / 60.0);
+            CHECK(g.clear.count == 4, "pré-condição: Quad completou");
+
+            InputState idle = none();
+            int clear_ticks = 0;
+            while (g.state == STATE_LINE_CLEAR && clear_ticks < 60) {
+                game_update(&g, &idle, 1.0 / 60.0);
+                clear_ticks++;
+            }
+            CHECK(g.state == STATE_PLAYING, "animação do Quad termina, volta a jogar");
+
+            int quad_score = JB_SCORE_QUAD * 1; /* level fica 1 (8 linhas < 10 do total) */
+            expected += (quad_num == 0) ? quad_score : (int)(quad_score * JB_B2B_MULTIPLIER);
+        }
+
+        CHECK(g.b2b_streak == 2, "2 Quads seguidos: b2b_streak chega a 2");
+        CHECK(g.score == expected,
+              "A12.x 2º Quad consecutivo pontua ×1.5 (1º sem multiplicador, só começa a corrente)");
+    }
+
     if (fails == 0)
         puts("PASS");
     return fails ? 1 : 0;

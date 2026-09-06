@@ -44,6 +44,17 @@
 #define JB_SCORE_SOFT_DROP 1
 #define JB_SCORE_HARD_DROP 2
 
+/* T-spin + Back-to-Back (E12 T12.6, opcional). docs/00 §7 só especifica a
+ * tabela single/double/triple/quad e o multiplicador B2B (×1.5 pra "quad ou
+ * spin" consecutivos) — não dá um valor de bônus pro T-spin em si (com ou
+ * sem linha). Os dois abaixo são interpretação própria, documentada aqui de
+ * propósito pra não parecer um número inventado escondido: escalam com
+ * nível como o resto da tabela, mini vale 1/4 do pleno (mesma proporção
+ * usada entre single e quad). */
+#define JB_SCORE_TSPIN 400
+#define JB_SCORE_TSPIN_MINI 100
+#define JB_B2B_MULTIPLIER 1.5
+
 #define JB_CELL_PX 32
 #define JB_HUD_PX 200         /* largura do painel lateral de HUD, em pixels */
 #define JB_GHOST_ALPHA 51     /* ~20% de 255 — preenchimento do ghost (E09 T09.1) */

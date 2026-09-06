@@ -57,4 +57,11 @@ typedef enum {
     TOPOUT_LOCK_OUT   /* peça trava inteiramente acima da área visível */
 } TopOutReason;
 
+/* T-spin (E12 T12.6, opcional — método dos 3 cantos, docs/00 §7/§12). */
+typedef enum {
+    TSPIN_NONE,
+    TSPIN_MINI, /* 3 cantos ocupados, mas <2 do lado da ponta */
+    TSPIN_FULL  /* 3-4 cantos, 2 do lado da ponta — ou kick TST (teste 5) */
+} TSpinType;
+
 #endif /* JARBRIS_TYPES_H */

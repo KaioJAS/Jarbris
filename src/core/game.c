@@ -31,10 +31,13 @@ void game_init(Game *g, uint64_t seed) {
     g->clear.count = 0;
     g->clear.timer = 0.0;
     g->clear.duration = JB_CLEAR_ANIM_SEC;
+    g->clear.tspin = TSPIN_NONE;
     g->soft_drop_cells = 0;
     g->last_kick_index = -1;
     g->last_rot_from = ROT_0;
     g->last_rot_to = ROT_0;
+    g->last_action_was_rotation = false;
+    g->b2b_streak = 0;
 
     g->tick = 0;
     g->elapsed = 0.0;
@@ -88,6 +91,7 @@ static void activate_piece_at_spawn(Game *g, PieceType type) {
     g->gravity_accum = 0.0;
     lock_reset(&g->lock);
     g->soft_drop_cells = 0;
+    g->last_action_was_rotation = false; /* peça nova ainda não girou (T12.6) */
 }
 
 bool game_spawn_piece(Game *g) {
@@ -122,6 +126,8 @@ static void start_new_game(Game *g) {
     g->level = g->start_level;
     g->play_elapsed = 0.0;
     g->topout_reason = TOPOUT_NONE;
+    g->last_action_was_rotation = false;
+    g->b2b_streak = 0; /* T12.6: nova partida, nenhuma corrente ainda */
     g->state = STATE_COUNTDOWN;
     g->countdown_timer = JB_COUNTDOWN_SEC;
 }
@@ -156,6 +162,7 @@ static bool try_shift(Game *g, int dcol) {
     g->active = cand;
     on_successful_move(g);
     g->fx.moved = true; /* T12.7 SFX — só shift lateral, não rotação (ver on_successful_move) */
+    g->last_action_was_rotation = false; /* T12.6: mover depois de girar invalida o T-spin */
     return true;
 }
 
@@ -273,6 +280,78 @@ static bool try_rotate_180(Game *g) {
  * QUANDO chamar isso, via o timer) e o hard drop (que chama isso na hora,
  * sem lock delay) — as duas vias têm exatamente a mesma consequência de
  * travar. */
+/* E12 T12.6 (opcional): método dos 3 cantos. Só peça T, só se a ÚLTIMA ação
+ * antes de travar foi rotação (`last_action_was_rotation`). O pivô SRS do T
+ * fica sempre no box-local (1,1) nas 4 rotações (verificado contra
+ * JB_SHAPES) — os 4 cantos diagonais em volta dele são o que conta.
+ * "Frente" = os 2 cantos do lado pra onde a ponta do T aponta; 3+ cantos
+ * ocupados com os 2 da frente = T-spin pleno; 3+ cantos mas <2 da frente =
+ * mini, EXCETO se o kick foi o teste 5 (índice 4) de uma transição
+ * 0→R/2→L — a regra "3-corner no-kick" promove isso a pleno (kick "TST").
+ * Parede/chão contam como "ocupado"; acima do buffer conta como livre. */
+static TSpinType detect_tspin(const Game *g) {
+    if (g->active.type != PIECE_T || !g->last_action_was_rotation)
+        return TSPIN_NONE;
+
+    int pivot_row = g->active.row + 1;
+    int pivot_col = g->active.col + 1;
+
+    bool corner[2][2]; /* [0][*]=linha de cima, [1][*]=linha de baixo; [*][0]=col esquerda */
+    for (int dr = 0; dr < 2; ++dr) {
+        int r = pivot_row + (dr == 0 ? -1 : 1);
+        for (int dc = 0; dc < 2; ++dc) {
+            int c = pivot_col + (dc == 0 ? -1 : 1);
+            if (c < 0 || c >= JB_COLS || r >= JB_TOTAL_ROWS)
+                corner[dr][dc] = true; /* parede ou chão: ocupado */
+            else if (r < 0)
+                corner[dr][dc] = false; /* acima do buffer: ar livre */
+            else
+                corner[dr][dc] = board_get(&g->board, r, c) != PIECE_NONE;
+        }
+    }
+
+    bool front[2], back[2];
+    switch (g->active.rot) {
+    case ROT_0: /* ponta pra cima */
+        front[0] = corner[0][0];
+        front[1] = corner[0][1];
+        back[0] = corner[1][0];
+        back[1] = corner[1][1];
+        break;
+    case ROT_R: /* ponta pra direita */
+        front[0] = corner[0][1];
+        front[1] = corner[1][1];
+        back[0] = corner[0][0];
+        back[1] = corner[1][0];
+        break;
+    case ROT_2: /* ponta pra baixo */
+        front[0] = corner[1][0];
+        front[1] = corner[1][1];
+        back[0] = corner[0][0];
+        back[1] = corner[0][1];
+        break;
+    case ROT_L: /* ponta pra esquerda */
+    default:
+        front[0] = corner[0][0];
+        front[1] = corner[1][0];
+        back[0] = corner[0][1];
+        back[1] = corner[1][1];
+        break;
+    }
+
+    int front_count = (front[0] ? 1 : 0) + (front[1] ? 1 : 0);
+    int back_count = (back[0] ? 1 : 0) + (back[1] ? 1 : 0);
+    if (front_count + back_count < 3)
+        return TSPIN_NONE;
+    if (front_count == 2)
+        return TSPIN_FULL;
+
+    bool tst_kick =
+        g->last_kick_index == 4 && ((g->last_rot_from == ROT_0 && g->last_rot_to == ROT_R) ||
+                                    (g->last_rot_from == ROT_2 && g->last_rot_to == ROT_L));
+    return tst_kick ? TSPIN_FULL : TSPIN_MINI;
+}
+
 static void lock_active_piece(Game *g, int drop_cells, bool hard) {
     /* E11 T11.3: lock out — as 4 células travaram inteiramente acima da área
      * visível (todas com row < JB_BUFFER_ROWS). Calculado ANTES de
@@ -284,6 +363,12 @@ static void lock_active_piece(Game *g, int drop_cells, bool hard) {
     for (int i = 0; i < n; ++i)
         if (g->active.row + rows4[i] >= JB_BUFFER_ROWS)
             lock_out = false;
+
+    /* T12.6: classificado ANTES de board_lock_piece só por hábito de ordem
+     * (não muda nada — os 4 cantos diagonais nunca coincidem com as 4
+     * células ortogonais da própria peça, então o estado do board nesses
+     * cantos é o mesmo antes/depois de gravar a peça). */
+    TSpinType tspin = detect_tspin(g);
 
     board_lock_piece(&g->board, &g->active);
     g->has_active = false; /* próxima peça (ou o clear) resolve no tick seguinte */
@@ -312,8 +397,20 @@ static void lock_active_piece(Game *g, int drop_cells, bool hard) {
         g->clear.timer = 0.0;
         g->clear.duration =
             (count == 4) ? JB_CLEAR_ANIM_SEC * JB_CLEAR_ANIM_QUAD_MULT : JB_CLEAR_ANIM_SEC;
+        g->clear.tspin = tspin; /* lido de volta em game_line_clear_step, onde o score entra */
         if (count == 4)
             g->fx.quad = true; /* T12.2: flash forte + shake + partículas */
+    } else if (tspin != TSPIN_NONE) {
+        /* T-spin SEM linha: não existe STATE_LINE_CLEAR pra segurar isso até
+         * depois, então pontua na hora. Não mexe em b2b_streak — um spin sem
+         * linha não quebra a corrente (docs/00 §7), mas também não a
+         * estende sozinho (não limpou nada pra "encadear" de verdade). */
+        int bonus = (tspin == TSPIN_FULL ? JB_SCORE_TSPIN : JB_SCORE_TSPIN_MINI) * g->level;
+        g->score += bonus;
+        g->fx.score_popup = true;
+        g->fx.score_popup_amount = bonus;
+        g->fx.score_popup_row = g->active.row + 1; /* linha do pivô */
+        g->fx.score_popup_tspin = tspin;
     }
 }
 
@@ -383,7 +480,8 @@ static void game_play_step(Game *g, const InputState *in) {
         g->last_rot_to = (Rotation)(((int)g->active.rot + 2) % 4);
         if (try_rotate_180(g)) {
             on_successful_move(g);
-            g->fx.rotated = true; /* T12.7 SFX */
+            g->fx.rotated = true;               /* T12.7 SFX */
+            g->last_action_was_rotation = true; /* T12.6 */
         }
     } else if (in->pressed[ACT_ROT_CW] || in->pressed[ACT_ROT_CCW]) {
         RotationDir dir = in->pressed[ACT_ROT_CW] ? ROTATE_CW : ROTATE_CCW;
@@ -391,7 +489,8 @@ static void game_play_step(Game *g, const InputState *in) {
         g->last_rot_to = (Rotation)(((int)g->active.rot + (dir == ROTATE_CW ? 1 : 3)) % 4);
         if (srs_try_rotate(&g->board, &g->active, dir, &g->last_kick_index)) {
             on_successful_move(g);
-            g->fx.rotated = true; /* T12.7 SFX */
+            g->fx.rotated = true;               /* T12.7 SFX */
+            g->last_action_was_rotation = true; /* T12.6 */
         }
     }
 
@@ -439,11 +538,32 @@ static void game_line_clear_step(Game *g) {
         /* T08.1/A08.3: pontua com o nível ANTERIOR ao clear — por isso o
          * score é calculado antes de tocar em g->level, sempre. */
         int gained = scoring_line_clear((ClearType)g->clear.count, g->level);
+        if (g->clear.tspin != TSPIN_NONE) /* T12.6: bônus de T-spin somado à tabela normal */
+            gained +=
+                (g->clear.tspin == TSPIN_FULL ? JB_SCORE_TSPIN : JB_SCORE_TSPIN_MINI) * g->level;
+
+        /* T12.6 Back-to-Back: quad ou T-spin conta como "difícil". A 1ª
+         * peça difícil de uma corrente só a COMEÇA (b2b_streak 0 -> 1), sem
+         * multiplicador ainda — precisa de uma 2ª consecutiva pra valer
+         * ×1.5. Qualquer clear NÃO-difícil (single/double/triple normal)
+         * quebra a corrente. Um lock sem clear nenhum não passa por aqui,
+         * então não interfere na corrente (correto: só CLEARS fracos
+         * quebram, não locks vazios). */
+        bool difficult = g->clear.count == 4 || g->clear.tspin != TSPIN_NONE;
+        if (difficult) {
+            if (g->b2b_streak > 0)
+                gained = (int)(gained * JB_B2B_MULTIPLIER);
+            g->b2b_streak++;
+        } else {
+            g->b2b_streak = 0;
+        }
+
         g->score += gained;
 
         g->fx.score_popup = true; /* T12.5: "+800" etc, sobe e some perto da linha */
         g->fx.score_popup_amount = gained;
         g->fx.score_popup_row = g->clear.rows[0];
+        g->fx.score_popup_tspin = g->clear.tspin;
 
         board_clear_lines(&g->board, g->clear.rows, g->clear.count);
         g->lines_total += g->clear.count;
@@ -461,6 +581,7 @@ static void game_line_clear_step(Game *g) {
             g->fx.level_up = true; /* T12.2: pulso na borda + texto subindo */
 
         g->clear.count = 0;
+        g->clear.tspin = TSPIN_NONE;
         g->state = STATE_PLAYING;
         game_spawn_piece(g);
     }

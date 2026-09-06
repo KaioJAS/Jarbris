@@ -192,7 +192,7 @@ struct Renderer {
     /* T12.5: números flutuantes (score, "LEVEL UP"). Pool pequeno de
      * propósito — no máximo 1-2 ativos ao mesmo tempo em jogo normal. */
     struct {
-        char text[16];
+        char text[24]; /* cabe "T-SPIN MINI +100" (E12 T12.6) */
         double x, y;
         SDL_Color color;
         Tween tween;
@@ -982,12 +982,28 @@ static void update_fx(Renderer *r, const Game *g, double dt) {
     if (g->fx.game_over_entered)
         tween_start(&r->game_over_fade, 0.8, EASE_OUT_QUAD);
     if (g->fx.score_popup) {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "+%d", g->fx.score_popup_amount);
+        char buf[24];
+        /* E12 T12.6: prefixo de T-spin antes do número, quando aplicável —
+         * o popup normal ("+800") não muda pra quem não usa a feature
+         * opcional (score_popup_tspin fica TSPIN_NONE, cai no case default). */
+        switch (g->fx.score_popup_tspin) {
+        case TSPIN_FULL:
+            snprintf(buf, sizeof(buf), "T-SPIN +%d", g->fx.score_popup_amount);
+            break;
+        case TSPIN_MINI:
+            snprintf(buf, sizeof(buf), "T-SPIN MINI +%d", g->fx.score_popup_amount);
+            break;
+        case TSPIN_NONE:
+        default:
+            snprintf(buf, sizeof(buf), "+%d", g->fx.score_popup_amount);
+            break;
+        }
         double px = (JB_COLS * JB_CELL_PX) / 2.0;
         double py = (g->fx.score_popup_row - JB_BUFFER_ROWS) * JB_CELL_PX;
-        SDL_Color white = {255, 255, 255, 255};
-        spawn_floater(r, buf, px, py, white);
+        SDL_Color popup_c = (g->fx.score_popup_tspin != TSPIN_NONE)
+                                ? (SDL_Color){160, 220, 255, 255}
+                                : (SDL_Color){255, 255, 255, 255};
+        spawn_floater(r, buf, px, py, popup_c);
     }
 
     tween_update(&r->lock_flash, dt);

@@ -25,6 +25,9 @@ typedef struct {
     int count;       /* 0 = nenhuma animação em andamento */
     double timer;    /* segundos decorridos                */
     double duration; /* JB_CLEAR_ANIM_SEC, ou mais no Quad */
+    TSpinType tspin; /* E12 T12.6: classificado no lock (detect_tspin), lido
+                      * de volta em game_line_clear_step — é lá que o score
+                      * de verdade é somado (T08.1/A08.3: nível anterior). */
 } LineClearAnim;
 
 /* Hold (E09 T09.3). `used` trava até o próximo lock — sem isso o jogador
@@ -104,7 +107,9 @@ typedef struct {
     /* T12.5: número flutuante de score ("+800"), só ao limpar linha(s). */
     bool score_popup;
     int score_popup_amount;
-    int score_popup_row; /* linha do grid onde ancorar (1ª linha limpa) */
+    int score_popup_row;         /* linha do grid onde ancorar (1ª linha limpa) */
+    TSpinType score_popup_tspin; /* TSPIN_NONE = popup normal; senão prefixa
+                                  * "T-SPIN"/"T-SPIN MINI" (T12.6) */
 
     /* Retrato da peça no instante de `piece_locked`/`hard_drop` — depois que
      * a peça trava, `has_active` vira false e `g->active` não serve mais pra
@@ -129,6 +134,13 @@ typedef struct {
     LockState lock;
     LineClearAnim clear;
     int soft_drop_cells; /* minos descidos com soft drop nesta peça (E08 T08.2) */
+
+    /* E12 T12.6 (opcional): T-spin + Back-to-Back. */
+    bool last_action_was_rotation; /* T-spin exige que a ÚLTIMA ação antes de
+                                    * travar tenha sido rotação — cai/move
+                                    * lateral depois de girar invalida */
+    int b2b_streak; /* clears "difíceis" (quad ou T-spin) consecutivos; 0 = corrente quebrada/nunca
+                       começou */
 
     /* Debug de rotação (E06 T06.4/T06.5). */
     int last_kick_index; /* 0..4 do último kick bem-sucedido; -1 = falhou/nenhum */

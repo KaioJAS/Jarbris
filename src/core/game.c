@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "jarbris/config.h"
+#include "jarbris/piece.h"
 #include "jarbris/scoring.h"
 #include "jarbris/srs.h"
 
@@ -40,6 +41,20 @@ void game_init(Game *g, uint64_t seed) {
     g->score = 0;
     g->level = 1;
     g->lines_total = 0;
+
+    g->start_level = JB_LEVEL_MIN;
+    g->countdown_timer = 0.0;
+    g->topout_reason = TOPOUT_NONE;
+    g->play_elapsed = 0.0;
+}
+
+/* Game over (E11 T11.3). `has_active` cai pra false (não há mais peça em
+ * jogo); board/score/level/lines_total ficam como estavam no momento do
+ * topout — é isso que a tela de game over (T11.4) mostra. */
+static void enter_game_over(Game *g, TopOutReason reason) {
+    g->state = STATE_GAME_OVER;
+    g->topout_reason = reason;
+    g->has_active = false;
 }
 
 /* Miolo comum entre game_spawn_piece e o hold: posiciona `type` no estado de
@@ -61,14 +76,18 @@ bool game_spawn_piece(Game *g) {
     activate_piece_at_spawn(g, bag_next(&g->bag));
 
     if (board_collides(&g->board, &g->active)) {
-        g->has_active = false;
-        return false; /* block out — E11 */
+        enter_game_over(g, TOPOUT_BLOCK_OUT);
+        return false;
     }
     g->has_active = true;
     return true;
 }
 
-static void game_start(Game *g) {
+/* Início de partida de verdade: reseta tudo (board/bag/hold/shift/score) e
+ * entra em STATE_COUNTDOWN em vez de ir direto pra STATE_PLAYING (E11
+ * T11.2) — a peça só nasce quando o countdown termina (game_countdown_step),
+ * pra não gastar o primeiro tick de jogo com o jogador ainda vendo "3". */
+static void start_new_game(Game *g) {
     board_clear(&g->board);
     bag_init(&g->bag, g->seed);
     g->has_active = false;
@@ -77,8 +96,20 @@ static void game_start(Game *g) {
     g->shift = (ShiftState){0};
     g->shift.das_frames = JB_DAS_FRAMES;
     g->shift.arr_frames = JB_ARR_FRAMES;
-    g->state = STATE_PLAYING;
-    game_spawn_piece(g);
+    g->score = 0;
+    g->lines_total = 0;
+    g->level = g->start_level;
+    g->play_elapsed = 0.0;
+    g->topout_reason = TOPOUT_NONE;
+    g->state = STATE_COUNTDOWN;
+    g->countdown_timer = JB_COUNTDOWN_SEC;
+}
+
+/* Pausa -> retomar (T11.5): mesma contagem de 3 do início, mas sem tocar em
+ * board/bag/hold/score — a peça ativa fica exatamente onde estava. */
+static void enter_countdown_resume(Game *g) {
+    g->state = STATE_COUNTDOWN;
+    g->countdown_timer = JB_COUNTDOWN_SEC;
 }
 
 static bool piece_can_fall(const Game *g) {
@@ -221,12 +252,28 @@ static bool try_rotate_180(Game *g) {
  * sem lock delay) — as duas vias têm exatamente a mesma consequência de
  * travar. */
 static void lock_active_piece(Game *g, int drop_cells, bool hard) {
+    /* E11 T11.3: lock out — as 4 células travaram inteiramente acima da área
+     * visível (todas com row < JB_BUFFER_ROWS). Calculado ANTES de
+     * board_lock_piece só por clareza; a checagem em si só lê g->active, que
+     * board_lock_piece não muda. */
+    int rows4[4], cols4[4];
+    int n = piece_cells(g->active.type, g->active.rot, rows4, cols4);
+    bool lock_out = true;
+    for (int i = 0; i < n; ++i)
+        if (g->active.row + rows4[i] >= JB_BUFFER_ROWS)
+            lock_out = false;
+
     board_lock_piece(&g->board, &g->active);
     g->has_active = false; /* próxima peça (ou o clear) resolve no tick seguinte */
     g->hold.used = false;  /* E09 A09.9: libera assim que a peça trava */
 
     g->score += scoring_drop(drop_cells, hard);
     g->soft_drop_cells = 0;
+
+    if (lock_out) {
+        enter_game_over(g, TOPOUT_LOCK_OUT);
+        return;
+    }
 
     int rows[4];
     int count = board_find_full_lines(&g->board, rows);
@@ -260,15 +307,18 @@ static void handle_hold(Game *g) {
     }
     g->hold.used = true;
 
-    /* Mesma regra de block out do spawn normal (game_spawn_piece) — trava
-     * silenciosamente; game over de verdade é E11. */
-    g->has_active = !board_collides(&g->board, &g->active);
+    /* Mesma regra de block out do spawn normal (game_spawn_piece, E11 T11.3):
+     * a peça que sai do hold pode nascer colidindo se a pilha estiver alta
+     * o bastante. */
+    if (board_collides(&g->board, &g->active))
+        enter_game_over(g, TOPOUT_BLOCK_OUT);
+    else
+        g->has_active = true;
 }
 
 static void game_play_step(Game *g, const InputState *in) {
-    if (in->pressed[ACT_PAUSE]) { /* era back_pressed; pausa de verdade é E11 */
-        g->state = STATE_MENU;
-        g->has_active = false;
+    if (in->pressed[ACT_PAUSE]) { /* E11 T11.5: pausa de verdade, não mais volta pro menu */
+        g->state = STATE_PAUSED;
         return;
     }
     if (!g->has_active) {
@@ -358,12 +408,50 @@ static void game_line_clear_step(Game *g) {
 
         board_clear_lines(&g->board, g->clear.rows, g->clear.count);
         g->lines_total += g->clear.count;
-        g->level = scoring_level_for_lines(g->lines_total);
+
+        /* E11 T11.8/A11.10: nível inicial mais alto não reduz as linhas
+         * necessárias pro próximo — a curva natural (scoring_level_for_lines,
+         * 10 linhas/nível a partir do 1) continua valendo por baixo, só com
+         * um piso em start_level. Começando no 5: scoring_level_for_lines
+         * só ultrapassa 5 aos 50 lines_total (1 + 50/10 = 6), exatamente como
+         * a spec pede — sem precisar mudar scoring.c nem seus testes. */
+        int natural_level = scoring_level_for_lines(g->lines_total);
+        g->level = (natural_level > g->start_level) ? natural_level : g->start_level;
 
         g->clear.count = 0;
         g->state = STATE_PLAYING;
         game_spawn_piece(g);
     }
+}
+
+/* E11 T11.2: contagem regressiva antes de jogar (do menu) ou ao retomar
+ * (da pausa). Input de movimento é ignorado (nem lido); só o timer conta.
+ * Ao chegar a 0: se ainda não há peça ativa (início de partida), nasce uma;
+ * se já há (retomando da pausa, peça congelada onde estava), só destrava. */
+static void game_countdown_step(Game *g) {
+    g->countdown_timer -= JB_FIXED_DT;
+    if (g->countdown_timer <= 0.0) {
+        g->state = STATE_PLAYING;
+        if (!g->has_active)
+            game_spawn_piece(g);
+    }
+}
+
+/* E11 T11.5/A11.11: pausa congela TUDO — esta função não toca em nenhum
+ * timer de jogo (gravity_accum, lock, clear), só olha se o jogador pediu
+ * pra retomar. */
+static void game_paused_step(Game *g, const InputState *in) {
+    if (in->pressed[ACT_PAUSE])
+        enter_countdown_resume(g);
+}
+
+/* E11 T11.4: da tela de game over, R reinicia (nova partida, novo countdown)
+ * e Esc/P volta ao menu. */
+static void game_over_step(Game *g, const InputState *in) {
+    if (in->pressed[ACT_RESTART])
+        start_new_game(g);
+    else if (in->pressed[ACT_PAUSE])
+        g->state = STATE_MENU;
 }
 
 void game_update(Game *g, const InputState *in, double dt) {
@@ -373,10 +461,17 @@ void game_update(Game *g, const InputState *in, double dt) {
     if (in == NULL)
         return;
 
+    if (g->state == STATE_PLAYING || g->state == STATE_LINE_CLEAR)
+        g->play_elapsed += dt;
+
     switch (g->state) {
     case STATE_MENU:
         if (in->confirm_pressed)
-            game_start(g);
+            start_new_game(g);
+        break;
+
+    case STATE_COUNTDOWN:
+        game_countdown_step(g);
         break;
 
     case STATE_PLAYING:
@@ -387,9 +482,12 @@ void game_update(Game *g, const InputState *in, double dt) {
         game_line_clear_step(g);
         break;
 
-    case STATE_COUNTDOWN:
     case STATE_PAUSED:
+        game_paused_step(g, in);
+        break;
+
     case STATE_GAME_OVER:
+        game_over_step(g, in);
         break;
     }
 }

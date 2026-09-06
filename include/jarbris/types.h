@@ -50,4 +50,11 @@ typedef enum {
     STATE_GAME_OVER
 } GameState;
 
+/* Motivo do game over (E11 T11.3, docs/00 §11). */
+typedef enum {
+    TOPOUT_NONE,
+    TOPOUT_BLOCK_OUT, /* peça nasce sobrepondo bloco existente */
+    TOPOUT_LOCK_OUT   /* peça trava inteiramente acima da área visível */
+} TopOutReason;
+
 #endif /* JARBRIS_TYPES_H */

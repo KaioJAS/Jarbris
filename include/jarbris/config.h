@@ -21,6 +21,10 @@
 #define JB_LINES_PER_LEVEL 10
 #define JB_NEXT_QUEUE_SIZE 5
 
+#define JB_COUNTDOWN_SEC 3.0 /* 3-2-1 antes de jogar/retomar (E11 T11.2) */
+#define JB_LEVEL_MIN 1
+#define JB_LEVEL_MAX 15 /* faixa de nível inicial selecionável (E11 T11.8) */
+
 /* Spawn: canto superior-esquerdo da bounding box 4x4, em coordenadas do grid.
  * col 3 => peças de 3 células caem nas colunas 3-5, o I em 3-6, o O em 4-5
  * (docs/00 §4). row põe a base ocupada da peça (linha 1 da caixa) na primeira

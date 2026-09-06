@@ -77,6 +77,12 @@ typedef struct {
     int score;
     int level;
     int lines_total;
+
+    /* E11: máquina de estados completa. */
+    int start_level;        /* 1..JB_LEVEL_MAX, escolhido no menu (T11.8)  */
+    double countdown_timer; /* segundos restantes de STATE_COUNTDOWN       */
+    TopOutReason topout_reason;
+    double play_elapsed; /* segundos jogados nesta partida (para a tela de game over) */
 } Game;
 
 void game_init(Game *g, uint64_t seed);
@@ -85,8 +91,9 @@ void game_init(Game *g, uint64_t seed);
 void game_update(Game *g, const InputState *in, double dt);
 
 /* Nasce a próxima peça da bag em ROT_0, na coluna/linha de spawn (config.h).
- * Retorna false se já nasce colidindo (block out — tratado na E11); nesse
- * caso `has_active` fica false. */
+ * Retorna false se já nasce colidindo (block out, E11 T11.3) — nesse caso
+ * `has_active` fica false e o estado vira STATE_GAME_OVER com
+ * `topout_reason = TOPOUT_BLOCK_OUT`. */
 bool game_spawn_piece(Game *g);
 
 #endif /* JARBRIS_GAME_H */

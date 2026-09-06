@@ -28,7 +28,7 @@ static InputState none(void) {
 int main(void) {
     Game g;
 
-    /* --- E02: máquina de estados --- */
+    /* --- E02/E11: máquina de estados --- */
     game_init(&g, 42);
     CHECK(g.state == STATE_MENU, "game_init começa em STATE_MENU");
 
@@ -38,27 +38,116 @@ int main(void) {
     InputState in = none();
     in.confirm_pressed = true;
     game_update(&g, &in, 1.0 / 60.0);
-    CHECK(g.state == STATE_PLAYING, "Enter no MENU vai para PLAYING");
+    CHECK(g.state == STATE_COUNTDOWN, "Enter no MENU vai para COUNTDOWN (E11 T11.2)");
+    CHECK(!g.has_active, "nenhuma peça nasce enquanto o countdown roda");
+
+    InputState idle_cd = none();
+    int cd_ticks = 0;
+    while (g.state == STATE_COUNTDOWN && cd_ticks < 300) {
+        game_update(&g, &idle_cd, 1.0 / 60.0);
+        cd_ticks++;
+    }
+    CHECK(g.state == STATE_PLAYING, "countdown termina em STATE_PLAYING");
+    CHECK(cd_ticks >= 175 && cd_ticks <= 185,
+          "A11.2 countdown dura ~JB_COUNTDOWN_SEC (3s ~ 180 ticks)");
 
     /* --- E04: spawn --- */
-    CHECK(g.has_active, "ao entrar em PLAYING nasce uma peça");
+    CHECK(g.has_active, "ao sair do countdown nasce uma peça");
     CHECK(g.active.rot == ROT_0, "peça nasce em ROT_0");
     CHECK(g.active.col == JB_SPAWN_COL, "peça nasce na coluna de spawn");
     CHECK(g.active.type >= PIECE_I && g.active.type < PIECE_COUNT, "tipo de peça válido");
 
-    /* PLAYING --Esc--> MENU */
+    /* --- E11 T11.5: PLAYING --Esc--> PAUSED --Esc--> COUNTDOWN --> PLAYING --- */
+    ActivePiece before_pause = g.active;
     in = none();
     in.pressed[ACT_PAUSE] = true;
     game_update(&g, &in, 1.0 / 60.0);
-    CHECK(g.state == STATE_MENU, "Esc no PLAYING volta para MENU");
+    CHECK(g.state == STATE_PAUSED, "Esc no PLAYING vai para PAUSED, não mais MENU");
 
-    /* Block out: topo lotado => game_spawn_piece falha */
+    double gravity_before_pause = g.gravity_accum;
+    InputState idle_pause = none();
+    for (int t = 0; t < 100; ++t)
+        game_update(&g, &idle_pause, 1.0 / 60.0);
+    CHECK(g.gravity_accum == gravity_before_pause,
+          "A11.11 gravity_accum não avança em 100 ticks pausado");
+    CHECK(g.active.row == before_pause.row && g.active.col == before_pause.col,
+          "A11.11 peça ativa congelada durante a pausa");
+
+    in = none();
+    in.pressed[ACT_PAUSE] = true;
+    game_update(&g, &in, 1.0 / 60.0);
+    CHECK(g.state == STATE_COUNTDOWN, "retomar da pausa passa por um novo countdown");
+    CHECK(g.active.row == before_pause.row && g.active.col == before_pause.col,
+          "retomar preserva a peça exatamente onde estava, sem respawnar");
+
+    cd_ticks = 0;
+    while (g.state == STATE_COUNTDOWN && cd_ticks < 300) {
+        game_update(&g, &idle_cd, 1.0 / 60.0);
+        cd_ticks++;
+    }
+    CHECK(g.state == STATE_PLAYING, "countdown de retomada também termina em PLAYING");
+
+    /* --- E11 T11.3: block out => STATE_GAME_OVER / TOPOUT_BLOCK_OUT --- */
     game_init(&g, 7);
     for (int r = 0; r < JB_TOTAL_ROWS; ++r)
         for (int c = 0; c < JB_COLS; ++c)
             g.board.cells[r][c] = PIECE_Z;
     CHECK(!game_spawn_piece(&g), "spawn em campo lotado retorna false");
     CHECK(!g.has_active, "block out deixa has_active = false");
+    CHECK(g.state == STATE_GAME_OVER, "T2 block out entra em STATE_GAME_OVER");
+    CHECK(g.topout_reason == TOPOUT_BLOCK_OUT, "T2 motivo registrado é TOPOUT_BLOCK_OUT");
+
+    /* --- E11 T11.3: lock out => STATE_GAME_OVER / TOPOUT_LOCK_OUT ---
+     * Pilha bloqueando exatamente na fronteira do buffer (linha visível 0,
+     * cols do O) força o ghost a parar 2 linhas acima — inteiramente dentro
+     * do buffer, mesmo a peça tendo "nascido" ainda mais acima (row=-2, uma
+     * posição só alcançável via manipulação direta de teste, não por spawn
+     * normal — spawn sempre toca pelo menos 1 linha visível). */
+    {
+        game_init(&g, 60);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        board_set(&g.board, JB_BUFFER_ROWS, JB_SPAWN_COL + 1, PIECE_Z);
+        board_set(&g.board, JB_BUFFER_ROWS, JB_SPAWN_COL + 2, PIECE_Z);
+        g.active = (ActivePiece){.type = PIECE_O, .rot = ROT_0, .row = -2, .col = JB_SPAWN_COL};
+        g.has_active = true;
+
+        InputState hd = none();
+        hd.held[ACT_HARD_DROP] = true;
+        hd.pressed[ACT_HARD_DROP] = true;
+        game_update(&g, &hd, 1.0 / 60.0);
+
+        CHECK(g.state == STATE_GAME_OVER, "T3 lock out entra em STATE_GAME_OVER");
+        CHECK(g.topout_reason == TOPOUT_LOCK_OUT, "T3 motivo registrado é TOPOUT_LOCK_OUT");
+    }
+
+    /* --- E11 T11.8/A11.10: nível inicial mais alto não reduz linhas pro
+     * próximo. Manipula g.lines_total/g.clear direto (estilo caixa branca já
+     * usado no resto do arquivo) pra disparar só o desfecho de
+     * game_line_clear_step, sem precisar simular dezenas de locks reais. */
+    {
+        game_init(&g, 61);
+        g.start_level = 5;
+        g.state = STATE_LINE_CLEAR;
+        board_clear(&g.board);
+        g.lines_total = 48;
+        g.clear.count = 1;
+        g.clear.rows[0] = JB_TOTAL_ROWS - 1;
+        g.clear.duration = JB_CLEAR_ANIM_SEC;
+        g.clear.timer = g.clear.duration; /* força a animação a terminar já neste tick */
+
+        InputState idle = none();
+        game_update(&g, &idle, 1.0 / 60.0);
+        CHECK(g.lines_total == 49 && g.level == 5, "T5a 49 linhas com start_level=5: nível fica 5");
+
+        g.state = STATE_LINE_CLEAR;
+        g.clear.count = 1;
+        g.clear.rows[0] = JB_TOTAL_ROWS - 1;
+        g.clear.timer = g.clear.duration;
+        game_update(&g, &idle, 1.0 / 60.0);
+        CHECK(g.lines_total == 50 && g.level == 6,
+              "A11.10 50 linhas com start_level=5: sobe pro nível 6, não antes");
+    }
 
     /* --- E07: STATE_LINE_CLEAR --- */
     {

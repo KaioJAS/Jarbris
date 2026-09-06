@@ -544,6 +544,71 @@ static void draw_menu_overlay(Renderer *r) {
     ttf_draw_centered(r, r->font_label, "DOWN SOFT DROP", cx, y, hint_c);
 }
 
+/* E11 T11.5/A11.6: pausa esconde o campo por completo (não só congela a
+ * simulação, que já é garantido em game.c) — senão o jogador usa a pausa
+ * pra planejar sem pressão, o que a spec pede explicitamente pra evitar. */
+static void draw_paused_overlay(Renderer *r) {
+    const int fw = JB_COLS * JB_CELL_PX;
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
+    const SDL_Color text_c = {180, 186, 205, 255};
+
+    SDL_Rect area = {0, 0, fw, fh};
+    SDL_SetRenderDrawColor(r->sdl, JB_FIELD_BG_R, JB_FIELD_BG_G, JB_FIELD_BG_B, 255);
+    SDL_RenderFillRect(r->sdl, &area);
+
+    int y = fh / 2 - 20;
+    y += ttf_draw_centered(r, r->font_score, "PAUSED", fw / 2, y, text_c) + 14;
+    ttf_draw_centered(r, r->font_label, "PRESS ESC TO RESUME", fw / 2, y, text_c);
+}
+
+/* E11 T11.2: "3, 2, 1" sobre o campo (que já está visível, com a peça
+ * congelada se for retomada de pausa) — input de movimento é ignorado nesse
+ * meio tempo (game.c), aqui só o número decrescente é desenhado por cima. */
+static void draw_countdown_overlay(Renderer *r, double seconds_left) {
+    const int fw = JB_COLS * JB_CELL_PX;
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
+    const SDL_Color text_c = {225, 228, 235, 255};
+
+    int n = (int)seconds_left + 1; /* 2.97s -> "3"; 0.01s -> "1" */
+    if (n < 1)
+        n = 1;
+    char buf[2] = {(char)('0' + n), '\0'};
+
+    ttf_draw_centered(r, r->font_score, buf, fw / 2, fh / 2 - 16, text_c);
+}
+
+/* E11 T11.4: estatísticas finais sobre a pilha escurecida (o campo real
+ * continua desenhado por trás — só um véu semi-transparente por cima, ver
+ * render_frame). R reinicia, Esc volta ao menu (mapa já existente em
+ * input.c: ACT_RESTART/ACT_PAUSE). */
+static void draw_game_over_overlay(Renderer *r, const Game *g) {
+    const int fw = JB_COLS * JB_CELL_PX;
+    const int fh = JB_VISIBLE_ROWS * JB_CELL_PX;
+    const SDL_Color title_c = {225, 90, 90, 255};
+    const SDL_Color text_c = {210, 214, 225, 255};
+
+    SDL_SetRenderDrawBlendMode(r->sdl, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r->sdl, 0, 0, 0, 165);
+    SDL_Rect veil = {0, 0, fw, fh};
+    SDL_RenderFillRect(r->sdl, &veil);
+
+    const char *reason = (g->topout_reason == TOPOUT_LOCK_OUT) ? "LOCK OUT" : "BLOCK OUT";
+    char score_buf[32], line_buf[64];
+    format_thousands((long)g->score, score_buf, sizeof(score_buf));
+
+    int y = fh / 2 - 70;
+    y += ttf_draw_centered(r, r->font_score, "GAME OVER", fw / 2, y, title_c) + 10;
+    y += ttf_draw_centered(r, r->font_label, reason, fw / 2, y, text_c) + 18;
+    snprintf(line_buf, sizeof(line_buf), "SCORE %s", score_buf);
+    y += ttf_draw_centered(r, r->font_label, line_buf, fw / 2, y, text_c) + 6;
+    snprintf(line_buf, sizeof(line_buf), "LEVEL %d   LINES %d", g->level, g->lines_total);
+    y += ttf_draw_centered(r, r->font_label, line_buf, fw / 2, y, text_c) + 6;
+    snprintf(line_buf, sizeof(line_buf), "TIME %d:%02d", (int)g->play_elapsed / 60,
+             (int)g->play_elapsed % 60);
+    y += ttf_draw_centered(r, r->font_label, line_buf, fw / 2, y, text_c) + 22;
+    ttf_draw_centered(r, r->font_label, "R RESTART   ESC MENU", fw / 2, y, text_c);
+}
+
 /* Retângulo vazio com borda — placeholder de slot (next/hold) até a E09
  * desenhar as peças de verdade dentro dele. */
 static void draw_slot(SDL_Renderer *ren, int x, int y, int w, int h) {
@@ -669,15 +734,23 @@ void render_frame(Renderer *r, const Game *g, double alpha) {
     SDL_SetRenderDrawColor(r->sdl, JB_WINDOW_BG_R, JB_WINDOW_BG_G, JB_WINDOW_BG_B, 255);
     SDL_RenderClear(r->sdl);
 
-    draw_field(r, &g->board);
-    if (g->state == STATE_MENU)
-        draw_menu_overlay(r);
-    if (g->has_active) {
-        draw_ghost_piece(r, &g->board, &g->active);
-        draw_active_piece(r, &g->active);
+    if (g->state == STATE_PAUSED) {
+        draw_paused_overlay(r);
+    } else {
+        draw_field(r, &g->board);
+        if (g->state == STATE_MENU)
+            draw_menu_overlay(r);
+        if (g->has_active) {
+            draw_ghost_piece(r, &g->board, &g->active);
+            draw_active_piece(r, &g->active);
+        }
+        if (g->state == STATE_LINE_CLEAR)
+            draw_line_clear_anim(r, g, alpha);
+        if (g->state == STATE_COUNTDOWN)
+            draw_countdown_overlay(r, g->countdown_timer);
+        if (g->state == STATE_GAME_OVER)
+            draw_game_over_overlay(r, g);
     }
-    if (g->state == STATE_LINE_CLEAR)
-        draw_line_clear_anim(r, g, alpha);
     draw_hud_panel(r, g);
 
     if (r->show_debug)

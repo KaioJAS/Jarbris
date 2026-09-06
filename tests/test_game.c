@@ -54,6 +54,7 @@ int main(void) {
 
     /* --- E04: spawn --- */
     CHECK(g.has_active, "ao sair do countdown nasce uma peça");
+    CHECK(g.fx.piece_spawned, "E12 T12.2: spawn dispara fx.piece_spawned");
     CHECK(g.active.rot == ROT_0, "peça nasce em ROT_0");
     CHECK(g.active.col == JB_SPAWN_COL, "peça nasce na coluna de spawn");
     CHECK(g.active.type >= PIECE_I && g.active.type < PIECE_COUNT, "tipo de peça válido");
@@ -97,6 +98,7 @@ int main(void) {
     CHECK(!g.has_active, "block out deixa has_active = false");
     CHECK(g.state == STATE_GAME_OVER, "T2 block out entra em STATE_GAME_OVER");
     CHECK(g.topout_reason == TOPOUT_BLOCK_OUT, "T2 motivo registrado é TOPOUT_BLOCK_OUT");
+    CHECK(g.fx.game_over_entered, "E12 T12.2: block out dispara fx.game_over_entered");
 
     /* --- E11 T11.3: lock out => STATE_GAME_OVER / TOPOUT_LOCK_OUT ---
      * Pilha bloqueando exatamente na fronteira do buffer (linha visível 0,
@@ -120,6 +122,8 @@ int main(void) {
 
         CHECK(g.state == STATE_GAME_OVER, "T3 lock out entra em STATE_GAME_OVER");
         CHECK(g.topout_reason == TOPOUT_LOCK_OUT, "T3 motivo registrado é TOPOUT_LOCK_OUT");
+        CHECK(g.fx.game_over_entered && g.fx.piece_locked && g.fx.hard_drop,
+              "E12 T12.2: lock out via hard drop dispara os 3 eventos (trava/hard drop/game over)");
     }
 
     /* --- E11 T11.8/A11.10: nível inicial mais alto não reduz linhas pro
@@ -129,6 +133,10 @@ int main(void) {
     {
         game_init(&g, 61);
         g.start_level = 5;
+        g.level = 5; /* já "jogando" no nível 5 — senão o 1º clear detectaria
+                      * 1->5 como um level-up de verdade (é isso mesmo que
+                      * game_line_clear_step faria; o teste é que precisa
+                      * simular corretamente "já estava no 5", não o código). */
         g.state = STATE_LINE_CLEAR;
         board_clear(&g.board);
         g.lines_total = 48;
@@ -140,7 +148,11 @@ int main(void) {
         InputState idle = none();
         game_update(&g, &idle, 1.0 / 60.0);
         CHECK(g.lines_total == 49 && g.level == 5, "T5a 49 linhas com start_level=5: nível fica 5");
+        CHECK(!g.fx.level_up, "E12 T12.2: sem subir de nível, fx.level_up não dispara");
+        CHECK(g.fx.score_popup && g.fx.score_popup_amount > 0,
+              "E12 T12.5: line clear dispara o número flutuante de score");
 
+        g.fx = (FxEvents){0}; /* simula o main.c limpando entre "frames" */
         g.state = STATE_LINE_CLEAR;
         g.clear.count = 1;
         g.clear.rows[0] = JB_TOTAL_ROWS - 1;
@@ -148,6 +160,33 @@ int main(void) {
         game_update(&g, &idle, 1.0 / 60.0);
         CHECK(g.lines_total == 50 && g.level == 6,
               "A11.10 50 linhas com start_level=5: sobe pro nível 6, não antes");
+        CHECK(g.fx.level_up, "E12 T12.2: subir de nível dispara fx.level_up");
+    }
+
+    /* --- E12 T12.2: Quad (4 linhas de uma vez) dispara fx.quad no lock ---
+     * Colunas 1-9 preenchidas nas últimas 4 linhas, coluna 0 vazia; um I
+     * vertical (ROT_R, ocupa só a col 2 da caixa 4x4) cai exatamente nela e
+     * completa as 4 de uma vez. */
+    {
+        game_init(&g, 81);
+        g.state = STATE_PLAYING;
+        board_clear(&g.board);
+        for (int r = JB_TOTAL_ROWS - 4; r < JB_TOTAL_ROWS; ++r)
+            for (int c = 1; c < JB_COLS; ++c)
+                board_set(&g.board, r, c, PIECE_L);
+        g.active = (ActivePiece){.type = PIECE_I, .rot = ROT_R, .row = JB_SPAWN_ROW, .col = -2};
+        g.has_active = true;
+
+        InputState hd = none();
+        hd.held[ACT_HARD_DROP] = true;
+        hd.pressed[ACT_HARD_DROP] = true;
+        game_update(&g, &hd, 1.0 / 60.0);
+
+        CHECK(g.state == STATE_LINE_CLEAR && g.clear.count == 4,
+              "pré-condição: o hard drop completou as 4 linhas de uma vez");
+        CHECK(g.fx.quad, "E12 T12.2: Quad dispara fx.quad (além de piece_locked/hard_drop)");
+        CHECK(g.fx.piece_locked && g.fx.hard_drop,
+              "E12 T12.2: Quad também dispara os eventos normais de lock/hard drop");
     }
 
     /* --- E07: STATE_LINE_CLEAR --- */
@@ -297,6 +336,7 @@ int main(void) {
         CHECK(g.hold.piece == a, "T6 hold vazio guarda a peça que estava ativa");
         CHECK(g.active.type == expected_b, "T6 ativa vira a próxima da fila (bag_peek(1))");
         CHECK(g.hold.used, "T6 hold fica marcado usado nesta peça");
+        CHECK(g.fx.hold_used, "E12 T12.2: usar o hold dispara fx.hold_used");
     }
 
     /* T7 — hold com A guardado: ativa B -> hold vira B, ativa vira A */

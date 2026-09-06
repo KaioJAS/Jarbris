@@ -51,6 +51,13 @@
 #define JB_CLEAR_ANIM_SEC 0.3
 #define JB_CLEAR_ANIM_QUAD_MULT 1.3 /* Quad dura um pouco mais (docs/00 §12/E07 T07.4) */
 
+/* Animação (E12 T12.1-T12.5). */
+#define JB_PARTICLE_POOL 256      /* T12.4: pool fixo, zero malloc no game loop */
+#define JB_PARTICLE_GRAVITY 500.0 /* px/s², "gravidade leve" (T12.4) */
+#define JB_SHAKE_HARD_DROP_PX 2.0
+#define JB_SHAKE_QUAD_PX 6.0
+#define JB_SHAKE_LEVEL_UP_PX 3.0
+
 /* Cores estruturais. A paleta das 7 peças vive em render_piece_color (E03). */
 #define JB_WINDOW_BG_R 18
 #define JB_WINDOW_BG_G 18

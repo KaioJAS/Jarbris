@@ -53,6 +53,8 @@ void game_init(Game *g, uint64_t seed) {
     g->remap_waiting_key = false;
     g->pending_remap = (PendingRemap){0};
     g->menu_quit_requested = false;
+
+    g->fx = (FxEvents){0};
 }
 
 /* Volta pro menu sempre na tela principal — sem isso, sair de uma partida
@@ -70,6 +72,7 @@ static void enter_game_over(Game *g, TopOutReason reason) {
     g->state = STATE_GAME_OVER;
     g->topout_reason = reason;
     g->has_active = false;
+    g->fx.game_over_entered = true;
 }
 
 /* Miolo comum entre game_spawn_piece e o hold: posiciona `type` no estado de
@@ -95,6 +98,7 @@ bool game_spawn_piece(Game *g) {
         return false;
     }
     g->has_active = true;
+    g->fx.piece_spawned = true; /* T12.2 fade-in — só spawn normal, não swap do hold */
     return true;
 }
 
@@ -284,6 +288,10 @@ static void lock_active_piece(Game *g, int drop_cells, bool hard) {
     g->has_active = false; /* próxima peça (ou o clear) resolve no tick seguinte */
     g->hold.used = false;  /* E09 A09.9: libera assim que a peça trava */
 
+    g->fx.piece_locked = true; /* T12.2: flash + squash, sempre que trava */
+    if (hard)
+        g->fx.hard_drop = true; /* T12.2: rastro + shake leve */
+
     g->score += scoring_drop(drop_cells, hard);
     g->soft_drop_cells = 0;
 
@@ -302,6 +310,8 @@ static void lock_active_piece(Game *g, int drop_cells, bool hard) {
         g->clear.timer = 0.0;
         g->clear.duration =
             (count == 4) ? JB_CLEAR_ANIM_SEC * JB_CLEAR_ANIM_QUAD_MULT : JB_CLEAR_ANIM_SEC;
+        if (count == 4)
+            g->fx.quad = true; /* T12.2: flash forte + shake + partículas */
     }
 }
 
@@ -323,6 +333,7 @@ static void handle_hold(Game *g) {
         activate_piece_at_spawn(g, swapped);
     }
     g->hold.used = true;
+    g->fx.hold_used = true; /* T12.2: slot pisca + peça "entra" nele */
 
     /* Mesma regra de block out do spawn normal (game_spawn_piece, E11 T11.3):
      * a peça que sai do hold pode nascer colidindo se a pilha estiver alta
@@ -421,7 +432,12 @@ static void game_line_clear_step(Game *g) {
     if (g->clear.timer >= g->clear.duration) {
         /* T08.1/A08.3: pontua com o nível ANTERIOR ao clear — por isso o
          * score é calculado antes de tocar em g->level, sempre. */
-        g->score += scoring_line_clear((ClearType)g->clear.count, g->level);
+        int gained = scoring_line_clear((ClearType)g->clear.count, g->level);
+        g->score += gained;
+
+        g->fx.score_popup = true; /* T12.5: "+800" etc, sobe e some perto da linha */
+        g->fx.score_popup_amount = gained;
+        g->fx.score_popup_row = g->clear.rows[0];
 
         board_clear_lines(&g->board, g->clear.rows, g->clear.count);
         g->lines_total += g->clear.count;
@@ -432,8 +448,11 @@ static void game_line_clear_step(Game *g) {
          * um piso em start_level. Começando no 5: scoring_level_for_lines
          * só ultrapassa 5 aos 50 lines_total (1 + 50/10 = 6), exatamente como
          * a spec pede — sem precisar mudar scoring.c nem seus testes. */
+        int level_before = g->level;
         int natural_level = scoring_level_for_lines(g->lines_total);
         g->level = (natural_level > g->start_level) ? natural_level : g->start_level;
+        if (g->level > level_before)
+            g->fx.level_up = true; /* T12.2: pulso na borda + texto subindo */
 
         g->clear.count = 0;
         g->state = STATE_PLAYING;

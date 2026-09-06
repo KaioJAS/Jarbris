@@ -78,6 +78,32 @@ typedef struct {
     int scancode;
 } PendingRemap;
 
+/* Eventos de animação (E12 T12.2) — game.c só ACUMULA (nunca zera sozinho;
+ * `||=` implícito em cada `= true`, nunca `= false`), porque múltiplos
+ * ticks de `game_update` podem rodar entre dois `render_frame` (frame de
+ * render mais lento que os 60 Hz da simulação, ou um hitch pontual) e
+ * nenhum evento pode se perder no meio do caminho — mesmo raciocínio do
+ * fix de `input_end_tick` na E11, só que na direção oposta (lá era "várias
+ * chamadas de poll por tick", aqui é "vários ticks por frame de render").
+ * Quem limpa é main.c, UMA vez por `render_frame` de verdade consumido —
+ * nunca dentro do laço de ticks. */
+typedef struct {
+    bool piece_locked;      /* flash + squash (80ms)                  */
+    bool hard_drop;         /* rastro + shake leve (120ms)             */
+    bool quad;              /* flash forte + shake + partículas (450ms) */
+    bool level_up;          /* pulso na borda + texto subindo (600ms)  */
+    bool hold_used;         /* slot pisca (150ms)                     */
+    bool piece_spawned;     /* fade-in (60ms) — só spawn normal, não o
+                             * swap-in do hold (que já tem a própria
+                             * animação de hold_used) */
+    bool game_over_entered; /* pilha vira cinza de baixo pra cima (800ms) */
+
+    /* T12.5: número flutuante de score ("+800"), só ao limpar linha(s). */
+    bool score_popup;
+    int score_popup_amount;
+    int score_popup_row; /* linha do grid onde ancorar (1ª linha limpa) */
+} FxEvents;
+
 typedef struct {
     GameState state;
     Board board;
@@ -119,6 +145,8 @@ typedef struct {
     bool remap_waiting_key;  /* MENU_CONTROLS: captando a próxima tecla */
     PendingRemap pending_remap;
     bool menu_quit_requested; /* MENU_ITEM_QUIT confirmado — main.c decide sair */
+
+    FxEvents fx; /* E12 T12.2 — acumulado por game.c, limpo 1x por render_frame no main.c */
 } Game;
 
 void game_init(Game *g, uint64_t seed);

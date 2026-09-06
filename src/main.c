@@ -192,6 +192,14 @@ int main(int argc, char **argv) {
 
         render_frame(renderer, &game, accumulator / JB_FIXED_DT);
 
+        /* E12 T12.2: limpa os eventos de animação consumidos NESTE frame de
+         * render — sempre depois de render_frame, nunca dentro do laço de
+         * ticks acima (game.c só acumula; ver comentário de FxEvents em
+         * game.h). Se limpasse por tick, um frame que renderiza depois de
+         * vários ticks só veria o último; se nunca limpasse, o mesmo evento
+         * reapareceria em todo frame seguinte até o próximo. */
+        game.fx = (FxEvents){0};
+
         if (deadline > 0.0 && wall >= deadline) {
             printf("ticks=%llu frames=%llu wall=%.2f\n", (unsigned long long)game.tick,
                    (unsigned long long)frames, wall);

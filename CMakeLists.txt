@@ -26,6 +26,9 @@ add_library(jarbris_core STATIC
   src/core/bag.c
   src/core/scoring.c
   src/core/game.c
+  src/core/tween.c
+  src/core/particles.c
+  src/core/shake.c
 )
 target_include_directories(jarbris_core PUBLIC include)
 target_link_libraries(jarbris_core PUBLIC m)

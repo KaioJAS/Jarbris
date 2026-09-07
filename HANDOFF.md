@@ -1,10 +1,12 @@
 # Handoff — Jarbris
 
-Estado em: fim da E12 + assets de áudio reais gerados por síntese (ver
-"pós-E12" abaixo). Tag mais recente ainda é **`v0.1.0`** (fim da E08) — E09 a
-E12 foram commitadas sem tag, por escolha do usuário. Ramo `main`, working
-tree limpo. Para quem pegar o projeto a partir daqui — sessão nova, outra
-pessoa, ou eu mesmo mais tarde.
+Estado em: fim da E12 + assets de áudio reais (síntese) + E13 em andamento
+(build Release configurado, `.deb` funcionando — ver "E13" abaixo). Tag mais
+recente ainda é **`v0.1.0`** (fim da E08) — nada depois disso foi taguado
+ainda, por escolha do usuário; a tag final da E13 é `v1.0.0`, mas a etapa
+não está completa (falta CI, README público, cross-compile). Ramo `main`,
+working tree limpo. Para quem pegar o projeto a partir daqui — sessão nova,
+outra pessoa, ou eu mesmo mais tarde.
 
 ## O que é
 
@@ -308,15 +310,32 @@ tests/          13 alvos ctest (13/13), um por módulo —
                 que nascer um test_*.c (test_storage é um caso especial: liga
                 em jarbris_storage, não jarbris_core — ver CMakeLists.txt raiz)
 assets/fonts/   DejaVu Sans/Bold (Bitstream Vera License) + LICENSE-DEJAVU.txt
-                (assets/sfx/, assets/music/ ainda não existem — ver acima)
+assets/sfx/     8 SFX .wav sintetizados (tools/gen_audio.py, pós-E12)
+assets/music/   theme.wav sintetizado (idem)
 tools/lsan.supp supressões de leak do SDL/X11/Mesa (falso-positivo conhecido)
+tools/gen_audio.py  regenera todo assets/sfx+music por síntese (idempotente)
+tools/build_deb.sh  monta o .deb (E13 T13.3) — lê a versão do CMakeLists.txt
 ```
 
-## Próximo: E13
+## E13 em andamento (build, empacotamento, distribuição)
 
-| Etapa | Entrega |
+Tag final é `v1.0.0`, mas a etapa **não está completa** — feito até agora:
+
+| Item | Status |
 |---|---|
-| E13 | Build release, empacotamento, CI, cross-compile Windows — tag `v1.0.0` |
+| T13.1 — build Release | ✅ `-O2`, sem sanitizer, stripped (`-s` no link). `CMAKE_C_FLAGS_RELEASE` setado explícito (o default do CMake é `-O3`, a spec pede `-O2`) |
+| T13.1 (achado no processo) | ✅ fix de um `-Wformat-truncation` novo em `draw_menu_records` (render.c) — só aparece em Release/-O2+, mesma categoria do `kick_buf` da E10 |
+| Versão única (não era T13.x, mas bloqueava T13.3) | ✅ `project(jarbris VERSION 0.13.0 LANGUAGES C)` no CMakeLists.txt + `JB_VERSION` compilado em `main.c` — `--version` estava hardcoded "E10 DAS/ARR..." (bug antigo, corrigido). **0.13.0 é placeholder** (convenção "0.<nº da etapa>"), não uma decisão formal de versionamento — troca por `v1.0.0` de verdade no fim da E13 |
+| T13.3 — pacote portátil / `.deb` | ✅ **`.deb`** via `tools/build_deb.sh` (o usuário pediu isso em vez do tarball com `lib/`+`jarbris.sh` da spec original — mesmo objetivo, formato diferente). Testado com `apt install ./jarbris_0.13.0_amd64.deb` numa Ubuntu 24.04 limpa (resolve `Depends` sozinho) e rodando de `/tmp` (fora de qualquer path do pacote) |
+| T13.7 — asset relativo ao executável | ✅ `open_font_robust`/`resolve_asset_path` ganharam uma 4ª tentativa (`/usr/share/jarbris/<rel>`) — as 3 antigas (CWD/exe-relativas) não cobrem o layout FHS de um pacote instalado (`/usr/bin` + `/usr/share` são pastas irmãs). Testado de verdade em container, instalando o `.deb` e rodando fora de qualquer diretório relacionado |
+| T13.2 — Dockerfile multi-stage (runtime enxuto) | ❌ não feito — o `Dockerfile` atual é só de desenvolvimento (`ubuntu:24.04` + `-dev` de tudo), não o multi-stage builder+runtime da spec |
+| T13.4 — AppImage | ❌ não feito (opcional na spec) — exigiria baixar `linuxdeploy` da internet |
+| T13.5 — cross-compile Windows | ❌ explicitamente adiado pelo usuário ("por agora não vamos fazer isso") |
+| macOS (fora da spec original, perguntado pelo usuário) | ❌ inviável cross-compile daqui — precisa do SDK da Apple, que não pode ser extraído fora de um Mac por licença; caminho real é CI com runner `macos-latest` |
+| T13.6 — CI GitHub Actions | ❌ não feito — sem `git remote` configurado neste repo, não dá pra verificar rodando de verdade, só autorar o YAML |
+| T13.8 — README público | ❌ ainda descreve só até E10, não fala de E12/E13 |
+| T13.9 — LICENSE/CREDITS | ✅ já existiam desde antes da E13 |
+| T13.10 — checklist Steam | ❌ não aplicável agora (exige revisão jurídica e conta Steamworks) |
 
 Pendências reais (documentadas acima em "Decisões deliberadas", não são
 bugs, mas são trabalho real se algum dia importar): tela de entrada de nome

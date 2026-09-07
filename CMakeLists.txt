@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
-project(jarbris C)
+# E13: fonte única de versão — usada em --version (main.c, via
+# target_compile_definitions abaixo) e no pacote .deb (tools/build_deb.sh lê
+# esta mesma linha). Ainda sem tag própria: v0.1.0 é só o fim da E08: nenhuma
+# etapa depois (E09-E13) foi taguada ainda, por escolha do usuário. Bump pra
+# 1.0.0 fica reservado pro fim de verdade da E13 (CI, README, cross-compile).
+project(jarbris VERSION 0.13.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -54,6 +59,7 @@ add_executable(jarbris
 )
 target_link_libraries(jarbris PRIVATE jarbris_core jarbris_storage SDL2::SDL2 SDL2_ttf::SDL2_ttf
                                SDL2_mixer::SDL2_mixer)
+target_compile_definitions(jarbris PRIVATE JB_VERSION="${PROJECT_VERSION}")
 
 enable_testing()
 add_subdirectory(tests)

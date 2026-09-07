@@ -148,8 +148,20 @@ static TTF_Font *open_font_robust(const char *rel_path, int pt) {
             f = TTF_OpenFont(path, pt);
         }
         SDL_free(base);
+        if (f)
+            return f;
     }
-    return f;
+
+    /* 4ª tentativa, E13 T13.3/T13.7: instalação via pacote (.deb) — binário
+     * em /usr/bin/jarbris, assets em /usr/share/jarbris/assets/... — que
+     * nenhuma das 3 tentativas acima cobre (nem CWD, nem relativo ao
+     * executável, já que /usr/bin e /usr/share são pastas irmãs, não uma
+     * dentro da outra). Caminho fixo de propósito: só existe de verdade
+     * numa instalação de pacote, nunca em dev nem no pacote portátil
+     * (que resolve pela tentativa 2, exe/../assets). */
+    char sys_path[1024];
+    snprintf(sys_path, sizeof(sys_path), "/usr/share/jarbris/%s", rel_path);
+    return TTF_OpenFont(sys_path, pt);
 }
 
 struct Renderer {

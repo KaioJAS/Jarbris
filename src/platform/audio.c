@@ -21,11 +21,12 @@ static const char *const kSfxFiles[SFX_COUNT] = {
  * produzir um .ogg de verdade. Mix_LoadMUS lê WAV como música sem problema. */
 #define JB_MUSIC_PATH "assets/music/theme.wav"
 
-/* Mesmo esquema de 3 tentativas de open_font_robust (render.c): CWD ->
- * exe/../assets -> exe/assets. Duplicado aqui de propósito — render.c e
- * audio.c são módulos independentes, e não vale criar um 3º módulo
- * utilitário só pra 15 linhas de resolução de caminho. Retorna NULL (sem
- * escrever nada útil em `out`) se não achar em nenhuma das 3. */
+/* Mesmo esquema de open_font_robust (render.c): CWD -> exe/../assets ->
+ * exe/assets -> /usr/share/jarbris/<rel_path> (E13 T13.3/T13.7, pacote
+ * .deb). Duplicado aqui de propósito — render.c e audio.c são módulos
+ * independentes, e não vale criar um 3º módulo utilitário só pra 20 linhas
+ * de resolução de caminho. Retorna NULL (sem escrever nada útil em `out`)
+ * se não achar em nenhuma das 4. */
 static char *resolve_asset_path(const char *rel_path, char *out, size_t out_size) {
     FILE *f = fopen(rel_path, "rb");
     if (f) {
@@ -35,20 +36,26 @@ static char *resolve_asset_path(const char *rel_path, char *out, size_t out_size
     }
 
     char *base = SDL_GetBasePath();
-    if (!base)
-        return NULL;
+    if (base) {
+        snprintf(out, out_size, "%s../%s", base, rel_path);
+        f = fopen(out, "rb");
+        if (f) {
+            fclose(f);
+            SDL_free(base);
+            return out;
+        }
 
-    snprintf(out, out_size, "%s../%s", base, rel_path);
-    f = fopen(out, "rb");
-    if (f) {
-        fclose(f);
+        snprintf(out, out_size, "%s%s", base, rel_path);
+        f = fopen(out, "rb");
         SDL_free(base);
-        return out;
+        if (f) {
+            fclose(f);
+            return out;
+        }
     }
 
-    snprintf(out, out_size, "%s%s", base, rel_path);
+    snprintf(out, out_size, "/usr/share/jarbris/%s", rel_path);
     f = fopen(out, "rb");
-    SDL_free(base);
     if (f) {
         fclose(f);
         return out;

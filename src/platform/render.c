@@ -699,7 +699,15 @@ static void draw_menu_records(Renderer *r) {
         ttf_draw(r, r->font_label, "NO RECORDS YET", x, y, empty_c);
     } else {
         for (int i = 0; i < count; ++i) {
-            char line[96];
+            /* 512, não os ~80 que o texto renderizado de fato ocupa: em
+             * build Release (-O2) o GCC não consegue provar o tamanho de
+             * scores[i].name/score/level indexados por `i` não-constante e
+             * assume o pior caso de int/string genéricos
+             * (-Wformat-truncation) — mesma categoria do fix de `kick_buf`
+             * em draw_debug_overlay (E10), só que este só aparece com
+             * `-DCMAKE_BUILD_TYPE=Release`, nunca em Debug (o que `make
+             * build` usa). */
+            char line[512];
             snprintf(line, sizeof(line), "%2d. %-10s %6d  LV%-2d  %s", i + 1, scores[i].name,
                      scores[i].score, scores[i].level, scores[i].date);
             ttf_draw(r, r->font_label, line, x, y + i * row_h, text_c);

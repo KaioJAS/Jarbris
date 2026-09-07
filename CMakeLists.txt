@@ -11,6 +11,14 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+# E13 T13.1/A13.1: Release pede -O2 (não o -O3 que é o default do CMake pra
+# GNU) e símbolos removidos — "-s" no link é equivalente a rodar `strip`
+# depois, sem precisar de um passo extra no Makefile/CI.
+set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG")
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  add_link_options(-s)
+endif()
+
 # Ubuntu 24.04 (libsdl2-dev) traz o config CMake e o alvo SDL2::SDL2.
 # Se num ambiente antigo o alvo não aparecer: find_package(SDL2 REQUIRED CONFIG)
 find_package(SDL2 REQUIRED)
